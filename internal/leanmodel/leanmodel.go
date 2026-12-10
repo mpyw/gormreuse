@@ -1,3 +1,5 @@
+//go:build leanmodel
+
 // Package leanmodel runs the Lean model of gorm, proof/Main.lean, for the
 // differential tests that hold the Go code to it.
 //
