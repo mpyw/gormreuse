@@ -97,7 +97,7 @@ jobs:
   # The Lean proofs of gorm's model (proof/), the comparison of the analyzer's
   # method classes with the ones the Lean model derives, and the seeded bugs
   # that the comparison must catch. lean-toolchain pins the Lean version,
-  # which elan installs on first use.
+  # which elan installs on first use. The toolchain and the build are cached.
   proof:
     name: Proof
     runs-on: ubuntu-latest
@@ -116,11 +116,28 @@ jobs:
         working-directory: e2e/internal
         run: go mod download
 
+      # elan keeps each toolchain under ~/.elan, so lean-toolchain alone
+      # decides whether the cached one is still the right one.
+      - name: Cache the Lean toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain') }}
+
       - name: Install elan
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # lake rebuilds a module whose source or imports changed, so an
+      # exact hit on every input leaves nothing to build, and a miss
+      # builds from scratch, never from stale output.
+      - name: Cache the Lean build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: proof/.lake
+          key: lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lake-manifest.json', 'proof/lakefile.toml', 'proof/*.lean', 'proof/GormReuse/**/*.lean') }}
 
       # verify.sh builds the proofs, checks their axioms, and builds grmodel.
       - name: Check the proofs
