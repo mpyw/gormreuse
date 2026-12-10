@@ -21,6 +21,7 @@ require git --version
 require go version
 require declscope -V=full
 require golangci-lint version
+require lake --version
 
 echo "=== Running declscope shrink ==="
 declscope shrink ./...
@@ -52,6 +53,18 @@ if [ "$(tree_state)" != "$before" ]; then
     git status --short >&2
     exit 1
 fi
+
+echo ""
+echo "=== Checking the Lean proofs ==="
+./proof/verify.sh
+
+echo ""
+echo "=== Comparing the Go method classes with the Lean model ==="
+GRM_LEAN_MODEL="$PWD/proof/.lake/build/bin/grmodel" go test -tags leanmodel -count=1 ./internal/typeutil
+
+echo ""
+echo "=== Seeding bugs ==="
+./scripts/controls.sh
 
 echo ""
 echo "=== Building ==="
