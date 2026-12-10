@@ -148,6 +148,13 @@ jobs:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v ./internal/typeutil
 
+      # The reports of the analyzer on generated programs, as Go, and of the
+      # Lean model, as JSON, must be the same.
+      - name: Compare the reports on generated programs with the Lean model
+        env:
+          GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
+        run: go test -tags leanmodel -count=1 -v -run TestLeanReuseVerdict .
+
       # Each seeded bug must make the comparison fail.
       - name: Seed bugs
         run: ./scripts/controls.sh

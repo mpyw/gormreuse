@@ -105,6 +105,56 @@ control --lean "the Lean model lacks Pluck" proof/GormReuse/Gorm/Methods.lean \
     's/  ⟨"Pluck", "finisher_api\.go", 571, \[\.chainCall 1 true\]⟩,\n//' \
     $method_classes
 
+# The reuse verdict. The Go test sends generated programs, as Go source, to the
+# analyzer and, as JSON, to the Lean model, and holds the two to the same
+# reports. Each bug is in one side, and the other side catches it.
+reuse_verdict="go test -tags leanmodel -count=1 -run TestLeanReuseVerdict ."
+
+control "a Session of an unknown Initialized is taken for immutable" internal/ssa/callsite/session.go \
+    's/ReturnsMutable:  initialized != sessionFieldFalse,/ReturnsMutable:  initialized == sessionFieldTrue,/' \
+    $reuse_verdict
+control "a merge is no reassignment" internal/ssa/handler/call.go \
+    's/(case \*ssa\.Phi:\n[^\n]*\n\s+next, merge = u, )u/$1nil/' \
+    $reuse_verdict
+control "the validator flags a call that touches no clause" internal/ssa/purity/validator.go \
+    's/ && !typeutil\.IsStateOnlyMethod\(site\.Method\(\)\) \{/ {/' \
+    $reuse_verdict
+control "the contract holds an argument that is not a mutable root" internal/ssa/handler/call.go \
+    's/return ok && rt\.FindMutableRoot\(arg, loopInfo\) != nil/return ok/' \
+    $reuse_verdict
+control "a directive that the function needs is redundant" internal/immutable.go \
+    's/ \|\| needsImmutableParam\[fn\] \{/ {/' \
+    $reuse_verdict
+control "a source reaches a target on another arm" internal/ssa/pollution/tracker.go \
+    's/if t\.reaches\(root, src, target\) \{\n(\s+t\.addViolationWithContext)/if true {\n$1/' \
+    $reuse_verdict
+
+# The Lean side. Verdict.lean is pinned by the counterexamples of Guards.lean
+# and by the proofs of Origin.lean, so a bug that still builds is one in a rule
+# that no proof reads, and the differential test is what finds it.
+control --lean "the Lean model does not follow a chained call to a merge" proof/GormReuse/Reuse/Verdict.lean \
+    's/\| \.call c => x\.assigns root n c\.dst/| .call c => false/' \
+    $reuse_verdict
+control --lean "the Lean model takes NewDB for sharing" proof/GormReuse/Reuse/Verdict.lean \
+    's/\n\s+\|\| l\.newDB == \.t//' \
+    $reuse_verdict
+control --lean "the Lean validator does not follow Commit" proof/GormReuse/Reuse/Verdict.lean \
+    's/\(k\.cls == \.branch \|\| k\.cls == \.stateOnlySelf\)/(k.cls == .branch)/' \
+    $reuse_verdict
+
+# What grmodel answers of the shape that the theorems assume: "check" is what the
+# test asks of every generated program. A check that always says yes, or that
+# counts no report that the hypotheses of reuse_real hold for, must trip it.
+control --lean "grmodel misnames a kind" proof/GormReuse/Reuse/Wire.lean \
+    's/\| \.contract => "contract"/| .contract => "reuse"/' \
+    $reuse_verdict
+control --lean "grmodel says no program is well formed" proof/GormReuse/Reuse/Wire.lean \
+    's/Json\.bool \(progs\.all \(·\.1\.wf\)\)/Json.bool false/' \
+    $reuse_verdict
+control --lean "grmodel counts no certified report" proof/GormReuse/Reuse/Wire.lean \
+    's/\("certified", \(reuse\.filter id\)\.length\)/("certified", 0)/' \
+    $reuse_verdict
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
