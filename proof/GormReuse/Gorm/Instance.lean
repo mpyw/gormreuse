@@ -230,6 +230,7 @@ inductive Body where
   (gorm.go:400-402), `DB` reads the connection pool (gorm.go:426-446). -/
   | stateRead
   | endTxCall (ok : Bool)
+  deriving DecidableEq
 
 /-- Runs a body on the `*DB` at `a`. -/
 def Body.run (b : Body) (h : Heap) (a : Nat) : Outcome :=

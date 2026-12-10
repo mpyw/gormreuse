@@ -154,11 +154,12 @@ gormreuse/
 ├── limitation_test.go           # Known Limitations lists every [LIMITATION] fixture, here and in the README
 ├── docs_test.go                 # These notes name only code that exists; the README pins name the latest release
 ├── growth_test.go               # TestAllocationGrowth: allocation and search-step growth on generated shapes (#302, #350)
+├── lean_reuse_test.go           # TestLeanReuseVerdict: generated programs, as Go through the analyzer and as JSON through the Lean model, must get the same reports
 ├── cmd/gormreuse/
 │   ├── main.go                  # CLI entry point (singlechecker)
 │   └── *_test.go                # Build the command and run it (go vet, //line, facts, inspector paths)
 ├── plugin/plugin.go             # golangci-lint module plugin (no settings; shares Analyzer)
-├── proof/                       # Lean proofs of gorm's instance model; verify.sh builds them
+├── proof/                       # Lean proofs of gorm's instance model and of the reuse verdict; verify.sh builds them
 ├── scripts/controls.sh          # Seeds bugs that the Lean comparison must catch
 │
 ├── internal/
@@ -201,7 +202,10 @@ gormreuse/
 │   │   ├── call.go              # Calls in the syntax: the call at an Lparen, direct and inline calls
 │   │   └── stmt.go              # The innermost statement at a position
 │   ├── goldentest/goldentest.go # Shared golden machinery (ApplyFixes, UpdateCommand)
-│   ├── leanmodel/leanmodel.go   # Ask: runs the Lean model of gorm, proof/Main.lean, for the leanmodel tests
+│   ├── leanmodel/
+│   │   ├── leanmodel.go         # Ask: runs the Lean model of gorm, proof/Main.lean, for the leanmodel tests
+│   │   ├── reuse.go             # Prog: a generated program, as Go source (Render) and as the JSON that the Lean model reads
+│   │   └── reuse_gen.go         # Generate: programs with ifs, merges, hand-offs and Session copies, laid out as go/ssa lays them out
 │   ├── scopeswarn/scopeswarn.go # TEMPORARY Session-returned-from-Scopes warning (GORM bug #7592)
 │   ├── typeutil/gorm.go         # IsGormDB, IsImmutableReturningBuiltin, IsFinisher, and whether a type holds a *gorm.DB
 │   └── ssa/

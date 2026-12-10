@@ -1,7 +1,7 @@
 # Invariants
 
 This file lists what the Lean proofs state about gorm and the analyzer, and how each claim is checked.
-It covers roadmap steps 1 and 2 of #428: the model of gorm's instances and the classes of "Detection model" in `design/implementation.md`. Reuse soundness over programs is not here yet.
+It covers roadmap steps 1 and 2 of #428, the model of gorm's instances and the classes of "Detection model" in `design/implementation.md`, and the loop-free part of steps 3 and 5: what a `reuse` report means for a program of `if`s, merges and hand-offs, and a counterexample for each guard. Loops, closures, callbacks, `defer` and `go` are not here yet.
 
 ## Status key
 
@@ -9,6 +9,7 @@ It covers roadmap steps 1 and 2 of #428: the model of gorm's instances and the c
 | --- | --- |
 | Lean | A theorem in `proof/GormReuse/Gorm` states it, over a port of gorm's source. The port is tied to gorm by reading only |
 | Lean + diff | A theorem states it, and `TestGormLeanMethodClasses` (build tag `leanmodel`) compares the Lean model with the analyzer and with go/types on gorm |
+| Diff | A test compares the Lean model with the analyzer on generated programs. No theorem states it |
 | Open | Nothing checks it. The row says what would |
 
 ## Claims
@@ -32,4 +33,11 @@ It covers roadmap steps 1 and 2 of #428: the model of gorm's instances and the c
 | `receiverUses`, `IsImmutableReturningBuiltin`, `IsStateOnlyMethod` and `ReturnsReceiver` agree with the Lean class of each method | Lean + diff | `classify` | `TestGormLeanMethodClasses`, with a floor for each class |
 | Every method of gorm that returns a `*gorm.DB` is returned as one by the Lean model | Lean + diff | `returnsInstance` | `TestGormLeanMethodClasses`: `HasGormDBResult` on each signature |
 | The behavior of the ported functions equals the behavior of gorm, run | Open | | An oracle that runs gorm on generated call sequences |
-| A program that the analyzer accepts never reuses a mutable root | Open | | Roadmap step 3 of #428 |
+| The Lean port of the verdict (`tracer`, `handler`, `pollution`, `purity`) reports what the analyzer reports, for programs of calls, `if`s, merges, hand-offs to functions and `Session` copies | Diff | | `TestLeanReuseVerdict`: 1500 generated programs rendered as Go and run through the analyzer, with a floor for each shape, and `scripts/controls.sh` for each side |
+| A `reuse` report is about two statements of the program, the second after the first and reachable from it, whose operands the analyzer traces to one root | Lean | `Prog.reuse_origin`, `Trk.record_inv`, `Trk.reuse_origin` | `TestLeanReuseVerdict` holds the port the theorems are about to the analyzer |
+| A chain method on a `clone == 0` value puts its clause in the Statement of the value, and nothing a run does takes the clause out or moves the value to another Statement | Lean | `chain_use_zero`, `clause_persists`, `exec_props`, `Body.run_grows` | gorm.go:448-475, chainable_api.go |
+| A `reuse` report is real: when the tracer is exact for both operands and the first statement is a chain method, then on a path that takes both statements, the Statement that the second reads holds the clause the first wrote | Lean + diff | `reuse_real`, `reuse_real_checked`, `uses_share`, `exact_env` | `TestLeanReuseVerdict`: every generated program is `WellFormed` and has its joins covered (`grmodel check`), and the hypotheses hold for a floor of its `reuse` reports. Hypotheses: `Run` (the shape, `PhiCovers`, parameters `clone == 0`, calls the model follows), `Ctx.exact`, the first statement a chain method. `Session` roots and `immutable-param` bodies are outside it. Reports from a `Session` with `Initialized` and from a merge of two roots are not covered |
+| The tracer's choice of root for a merge can make a report that no path makes real (a false positive), so exactness is needed | Lean | `merge_report_can_be_false` | |
+| Each guard keeps the analyzer from a missed bug: the purity validator, the pollution source (a `*gorm.DB` handed to code that may change it), the `immutable-param` contract at the caller, and the alias use of a `Session` or `Debug` copy | Lean | `purity_guard_needed`, `pollution_guard_needed`, `contract_guard_needed`, `alias_guard_needed` | A run of the model for each program |
+| The analyzer's reading of `WithContext(ctx)` as isolated holds when `ctx` is not nil, on every heap. `WithContext(nil)` shares the Statement, so the analyzer's silence on it is wrong (#430) | Lean | `withContext_effect_isolated`, `withContext_effect_sound`, `withContext_nil_effect_unsound` | gorm.go:291, 363 |
+| A program that the analyzer accepts never reuses a mutable root | Open | | The rest of roadmap step 3 of #428: this direction needs loops, closures, callbacks and #430, and its merge rule is not exact, so it would need the statement for every path |

@@ -94,9 +94,10 @@ jobs:
           use_oidc: true
         continue-on-error: true
 
-  # The Lean proofs of gorm's model (proof/), the comparison of the analyzer's
-  # method classes with the ones the Lean model derives, and the seeded bugs
-  # that the comparison must catch. lean-toolchain pins the Lean version,
+  # The Lean proofs of gorm's model and of the reuse verdict (proof/), the
+  # comparison of the analyzer's method classes and of its reports on generated
+  # programs with the Lean model, and the seeded bugs that the comparisons must
+  # catch. lean-toolchain pins the Lean version,
   # which elan installs on first use.
   proof:
     name: Proof
@@ -130,6 +131,11 @@ jobs:
         env:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v ./internal/typeutil
+
+      - name: Compare the reports on generated programs with the Lean model
+        env:
+          GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
+        run: go test -tags leanmodel -count=1 -v -run TestLeanReuseVerdict .
 
       # Each seeded bug must make the comparison fail.
       - name: Seed bugs
