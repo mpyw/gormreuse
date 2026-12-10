@@ -158,6 +158,8 @@ gormreuse/
 │   ├── main.go                  # CLI entry point (singlechecker)
 │   └── *_test.go                # Build the command and run it (go vet, //line, facts, inspector paths)
 ├── plugin/plugin.go             # golangci-lint module plugin (no settings; shares Analyzer)
+├── proof/                       # Lean proofs of gorm's instance model; verify.sh builds them
+├── scripts/controls.sh          # Seeds bugs that the Lean comparison must catch
 │
 ├── internal/
 │   ├── run.go                   # RunSSA: every package-level pass, in order
@@ -199,6 +201,7 @@ gormreuse/
 │   │   ├── call.go              # Calls in the syntax: the call at an Lparen, direct and inline calls
 │   │   └── stmt.go              # The innermost statement at a position
 │   ├── goldentest/goldentest.go # Shared golden machinery (ApplyFixes, UpdateCommand)
+│   ├── leanmodel/leanmodel.go   # Ask: runs the Lean model of gorm, proof/Main.lean, for the leanmodel tests
 │   ├── scopeswarn/scopeswarn.go # TEMPORARY Session-returned-from-Scopes warning (GORM bug #7592)
 │   ├── typeutil/gorm.go         # IsGormDB, IsImmutableReturningBuiltin, IsFinisher, and whether a type holds a *gorm.DB
 │   └── ssa/
