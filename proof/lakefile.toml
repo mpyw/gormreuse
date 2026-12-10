@@ -1,0 +1,10 @@
+name = "GormReuse"
+defaultTargets = ["GormReuse", "grmodel"]
+
+[[lean_lib]]
+name = "GormReuse"
+
+# The model as a program, which the Go differential tests run.
+[[lean_exe]]
+name = "grmodel"
+root = "Main"

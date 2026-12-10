@@ -94,6 +94,47 @@ jobs:
           use_oidc: true
         continue-on-error: true
 
+  # The Lean proofs of gorm's model (proof/), the comparison of the analyzer's
+  # method classes with the ones the Lean model derives, and the seeded bugs
+  # that the comparison must catch. lean-toolchain pins the Lean version,
+  # which elan installs on first use.
+  proof:
+    name: Proof
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The comparison type-checks the gorm that e2e/internal pins.
+      - name: Download gorm
+        working-directory: e2e/internal
+        run: go mod download
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # verify.sh builds the proofs, checks their axioms, and builds grmodel.
+      - name: Check the proofs
+        run: ./proof/verify.sh
+
+      - name: Compare the Go method classes with the Lean model
+        env:
+          GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
+        run: go test -tags leanmodel -count=1 -v ./internal/typeutil
+
+      # Each seeded bug must make the comparison fail.
+      - name: Seed bugs
+        run: ./scripts/controls.sh
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
