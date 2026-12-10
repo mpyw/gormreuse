@@ -1,0 +1,2 @@
+# Highlight golden files as the Go source they hold.
+*.go.golden linguist-language=Go
