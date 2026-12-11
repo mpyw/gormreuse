@@ -2,26 +2,12 @@
 
 package leanmodel
 
-// Generated programs for the differential test of the suggested fix
-// (lean_fix_test.go). They are the programs that proof/GormReuse/Reuse/Fix.lean
-// is about: a Go function over *gorm.DB values whose calls are chain methods
-// and finishers, with `if`s, and no merge of a variable after an `if`.
-//
-// The discarded statements, such as `q.Where("a")`, are the ones the fix
-// reassigns, and every one of them is at the top of the function. In an `if`
-// a chain method's result goes to a variable of that arm, and a finisher's
-// result is dropped. So no `if` changes a variable that is used after it, and
-// go/ssa builds no Phi. A fix that writes `q = q.Where("a")` for a discarded
-// statement then makes no Phi either: the value moves, and no edge does.
-
 import (
 	"fmt"
 	"math/rand/v2"
 )
 
 var (
-	// fixChainMethods are the methods of gorm that return a chain, and that
-	// the analyzer does not take for a query.
 	fixChainMethods = []method{
 		{"Where", `Where("a")`, true, false},
 		{"Order", `Order("a")`, true, false},
@@ -31,8 +17,6 @@ var (
 		{"Group", `Group("a")`, true, false},
 		{"Unscoped", `Unscoped()`, true, false},
 	}
-	// fixFinishers run a query. Each returns a *gorm.DB, which the programs
-	// drop.
 	fixFinishers = []method{
 		{"Find", `Find(nil)`, true, true},
 		{"First", `First(nil)`, true, true},
@@ -46,11 +30,8 @@ var (
 )
 
 type fixVar struct {
-	name string
-	cur  int
-	// top is that the variable is declared at the top of the function, where a
-	// reassignment makes no Phi. The parameters are not reassigned: the fix
-	// withholds a reassignment of one.
+	name  string
+	cur   int
 	top   bool
 	param bool
 	reads int
@@ -64,7 +45,6 @@ type fixGen struct {
 	scope []*fixVar
 }
 
-// GenerateFix makes n programs from seed.
 func GenerateFix(seed uint64, n int) []*Prog {
 	g := &fixGen{r: rand.New(rand.NewPCG(seed, seed^0x51ed270b0ceb9d5f))}
 	progs := make([]*Prog, n)
@@ -89,8 +69,6 @@ func (g *fixGen) prog(i int) *Prog {
 		{name: "db2", cur: 1, top: true, param: true},
 	}
 	p := &Prog{Name: fmt.Sprintf("Prog%d", i)}
-	// Most functions start with a query that they build on, as in
-	// `q := db.Where("a")`, so that the roots that the fix reassigns exist.
 	var prelude []Node
 	if g.pick(100) < 65 {
 		for range 1 + g.pick(2) {
@@ -136,7 +114,6 @@ func (g *fixGen) block(depth, n int) []Node {
 
 func (g *fixGen) ifStmt(depth int) *If {
 	s := &If{ID: g.newID(), HasElse: g.pick(100) < 50}
-	// A value that an arm gives a variable of the arm is not seen after it.
 	s.Then = g.block(depth+1, 1+g.pick(3))
 	if s.HasElse {
 		s.Else = g.block(depth+1, 1+g.pick(3))
@@ -168,34 +145,43 @@ func (g *fixGen) call(depth int) *Call {
 	recv.reads++
 	c := &Call{ID: g.newID(), Name: m.name, RecvVar: recv.name, Recv: recv.cur, Dst: g.next}
 	g.next++
-	if m.finisher {
-		return c
-	}
-	if depth > 0 {
-		g.declare(c, depth)
-		return c
-	}
-	switch roll := g.pick(100); {
-	case roll < 38:
-		// A discarded statement, which the fix reassigns.
-	case roll < 72:
+	switch {
+	case m.finisher:
+	case depth > 0:
 		g.declare(c, depth)
 	default:
-		var tops []*fixVar
-		for _, v := range g.scope {
-			if v.top && !v.param {
-				tops = append(tops, v)
-			}
-		}
-		if len(tops) == 0 {
-			g.declare(c, depth)
-			break
-		}
-		v := tops[g.pick(len(tops))]
-		v.cur = c.Dst
-		c.DstVar = v.name
+		g.topLevel(c)
 	}
 	return c
+}
+
+const (
+	discardPercent = 38
+	declarePercent = 72
+)
+
+func (g *fixGen) topLevel(c *Call) {
+	roll := g.pick(100)
+	if roll < discardPercent {
+		return
+	}
+	if roll < declarePercent {
+		g.declare(c, 0)
+		return
+	}
+	var tops []*fixVar
+	for _, v := range g.scope {
+		if v.top && !v.param {
+			tops = append(tops, v)
+		}
+	}
+	if len(tops) == 0 {
+		g.declare(c, 0)
+		return
+	}
+	v := tops[g.pick(len(tops))]
+	v.cur = c.Dst
+	c.DstVar = v.name
 }
 
 func (g *fixGen) declare(c *Call, depth int) {
@@ -205,7 +191,6 @@ func (g *fixGen) declare(c *Call, depth int) {
 	g.scope = append(g.scope, v)
 }
 
-// DiscardedIDs are the ids of the calls of p whose result no variable keeps.
 func DiscardedIDs(p *Prog) map[int]bool {
 	out := map[int]bool{}
 	var walk func(ns []Node)

@@ -20,20 +20,15 @@ import (
 	"github.com/mpyw/gormreuse/internal/typeutil"
 )
 
-// textEdit is an insertion that the fix of a diagnostic makes, at an offset
-// of the file.
 type textEdit struct {
 	offset int
 	end    int
 	text   string
 }
 
-// analyzed is what one run of the analyzer over a generated package gave.
 type analyzed struct {
-	// reports are the diagnostics, by line.
 	reports map[int]map[string]bool
-	// edits are the text edits of every suggested fix, once each.
-	edits []textEdit
+	edits   []textEdit
 }
 
 func writePackage(t *testing.T, source string) string {
@@ -82,14 +77,11 @@ func analyze(t *testing.T, gopath string) analyzed {
 	}
 	// Each diagnostic's fix is complete on its own, so two fixes may carry the
 	// same edit. The driver applies it once.
-	slices.SortStableFunc(out.edits, func(a, b textEdit) int {
-		return cmp.Or(cmp.Compare(b.offset, a.offset), cmp.Compare(a.end, b.end), cmp.Compare(a.text, b.text))
-	})
+	slices.SortStableFunc(out.edits, latestFirst)
 	out.edits = slices.Compact(out.edits)
 	return out
 }
 
-// lineOf says the line of an offset of the source.
 type lineOf []int
 
 func newLineOf(source string) lineOf {
@@ -107,25 +99,23 @@ func (l lineOf) at(offset int) int {
 	return n
 }
 
-// applyEdits is what the driver does with the fixes: it writes each edit, from
-// the end of the file.
+func latestFirst(a, b textEdit) int {
+	return cmp.Or(cmp.Compare(b.offset, a.offset), cmp.Compare(a.end, b.end), cmp.Compare(a.text, b.text))
+}
+
 func applyEdits(source string, edits []textEdit) string {
 	fixed := []byte(source)
-	for _, e := range edits {
+	sorted := slices.Clone(edits)
+	slices.SortStableFunc(sorted, latestFirst)
+	for _, e := range sorted {
 		fixed = slices.Replace(fixed, e.offset, e.end, []byte(e.text)...)
 	}
 	return string(fixed)
 }
 
-// lineShift says where each line of the source is in the fixed source: a fix
-// that writes a statement, as a Session on a parameter does, moves the lines
-// after it. The first statement of a line is after every edit made at or
-// before it.
 func lineShift(source string, edits []textEdit) func(line int) int {
 	lines := strings.Split(source, "\n")
 	starts := newLineOf(source)
-	// shifts[i] is the number of lines that the edits at or before the i-th edit
-	// (from the start of the file) add.
 	sorted := slices.Clone(edits)
 	slices.SortFunc(sorted, func(a, b textEdit) int { return cmp.Compare(a.offset, b.offset) })
 	added := make([]int, len(sorted)+1)
@@ -133,14 +123,14 @@ func lineShift(source string, edits []textEdit) func(line int) int {
 		added[i+1] = added[i] + strings.Count(e.text, "\n")
 	}
 	return func(line int) int {
-		first := starts[line-1] + len(lines[line-1]) - len(strings.TrimLeft(lines[line-1], "\t "))
-		n, _ := slices.BinarySearchFunc(sorted, first+1, func(e textEdit, off int) int { return cmp.Compare(e.offset, off) })
-		return line + added[n]
+		statementStart := starts[line-1] + len(lines[line-1]) - len(strings.TrimLeft(lines[line-1], "\t "))
+		editsBefore, _ := slices.BinarySearchFunc(sorted, statementStart+1, func(e textEdit, off int) int {
+			return cmp.Compare(e.offset, off)
+		})
+		return line + added[editsBefore]
 	}
 }
 
-// fixEdit is an edit of the fix as the Lean model names it: what it does, and
-// the statement it is at. A Session at the top of the body is at a parameter.
 type fixEdit struct {
 	Kind  string `json:"kind"`
 	ID    int    `json:"id"`
@@ -154,10 +144,6 @@ func (e fixEdit) String() string {
 	return fmt.Sprintf("%s(id %d)", e.Kind, e.ID)
 }
 
-// goEdits says what each edit that the Go fix made is, in the terms of the
-// model: the statement that it reassigns or appends a Session to, or the
-// parameter that gets a Session. Each statement of a generated program is on a
-// line of its own, so the line of an edit names it.
 func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map[int]int, params []string) []string {
 	t.Helper()
 	var out []string
@@ -188,18 +174,13 @@ func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map
 	return out
 }
 
-// TestLeanFix holds the suggested fix to the Lean model of it
-// (proof/GormReuse/Reuse/Fix.lean) on generated programs. The analyzer runs on
-// each program, and its fixes are applied to the source, as -fix does. The model
-// is asked for the fix of the same program as JSON. The two must make the same
-// edits, and the analyzer on the fixed source must report what the model says it
-// reports for the fixed program. The programs are the ones the theorems of
-// FixRemoves.lean are about, and the model says so for each of them.
+const defaultFixSeed uint64 = 1
+
+const defaultFixCount = 1500
+
 func TestLeanFix(t *testing.T) {
-	seed, count := uint64(1), 1500
+	seed, count := defaultFixSeed, defaultFixCount
 	if v := os.Getenv("LEAN_REUSE_SEED"); v != "" {
-		// A longer run, for a person to make with another seed. The floors
-		// are for the default one.
 		seed, _ = strconv.ParseUint(v, 10, 64)
 		count, _ = strconv.Atoi(os.Getenv("LEAN_REUSE_COUNT"))
 	}
@@ -208,6 +189,9 @@ func TestLeanFix(t *testing.T) {
 
 	idAt := map[int]int{}
 	for id, line := range rendered.Line {
+		if other, dup := idAt[line]; dup {
+			t.Fatalf("statements %d and %d are on line %d, and the test finds a statement by its line", other, id, line)
+		}
 		idAt[line] = id
 	}
 	a := analyze(t, writePackage(t, rendered.Source))
@@ -223,34 +207,18 @@ func TestLeanFix(t *testing.T) {
 	}
 	answers := leanmodel.Ask(t, requests)
 
-	// The model's list of finishers is the analyzer's, for every method of
-	// *gorm.DB: the fix reassigns the discarded call of a method that is not
-	// one.
-	var methods []string
-	if err := json.Unmarshal(leanmodel.Ask(t, []map[string]any{{"fn": "names"}})[0], &methods); err != nil {
-		t.Fatal(err)
-	}
-	asks := make([]map[string]any, len(methods))
-	for i, name := range methods {
-		asks[i] = map[string]any{"fn": "finisher", "name": name}
-	}
-	for i, raw := range leanmodel.Ask(t, asks) {
-		var finisher bool
-		if err := json.Unmarshal(raw, &finisher); err != nil {
-			t.Fatal(err)
-		}
-		if want := typeutil.IsFinisher(methods[i]); finisher != want {
-			t.Errorf("%s: the Lean model says finisher = %v, and the analyzer says %v", methods[i], finisher, want)
-		}
-	}
+	checkFinishers(t)
 
 	var mismatches []string
 	seen := map[string]int{}
 	for i, p := range progs {
 		var fix struct {
-			Family  bool      `json:"family"`
-			Edits   []fixEdit `json:"edits"`
-			Verdict []struct {
+			Family   bool      `json:"family"`
+			Paths    int       `json:"paths"`
+			ReadOnce int       `json:"readOnce"`
+			Touched  int       `json:"touched"`
+			Edits    []fixEdit `json:"edits"`
+			Verdict  []struct {
 				Kind string `json:"kind"`
 				ID   int    `json:"id"`
 			} `json:"verdict"`
@@ -299,6 +267,7 @@ func TestLeanFix(t *testing.T) {
 		}
 
 		countFixShapes(seen, p, fix.Edits, before, after)
+		countPaths(seen, fix.Paths, fix.ReadOnce, fix.Touched)
 		if !slices.Equal(want, have) || !sameSet(wantReports, haveReports) {
 			mismatches = append(mismatches, fmt.Sprintf("%s\nmodel edits:    %v\nanalyzer edits: %v\nmodel reports after:    %v\nanalyzer reports after: %v\n%s",
 				p.Name, want, have, keys(wantReports), keys(haveReports), numbered(source, p.First, p.Last)))
@@ -307,7 +276,7 @@ func TestLeanFix(t *testing.T) {
 	for _, k := range keys(setOf(seen)) {
 		t.Logf("%-52s %d", k, seen[k])
 	}
-	if seed == 1 && count == 1500 {
+	if seed == defaultFixSeed && count == defaultFixCount {
 		for name, floor := range leanFixFloors {
 			if seen[name] < floor {
 				t.Errorf("only %d of the %d programs have %q, and the floor is %d: the generator no longer makes that shape", seen[name], len(progs), name, floor)
@@ -323,9 +292,27 @@ func TestLeanFix(t *testing.T) {
 	}
 }
 
-// countFixShapes adds the shapes of one program to seen: the edits that its fix
-// makes, how many of its reports the fix removes, and the shapes of the program
-// itself.
+func checkFinishers(t *testing.T) {
+	t.Helper()
+	var methods []string
+	if err := json.Unmarshal(leanmodel.Ask(t, []map[string]any{{"fn": "names"}})[0], &methods); err != nil {
+		t.Fatal(err)
+	}
+	asks := make([]map[string]any, len(methods))
+	for i, name := range methods {
+		asks[i] = map[string]any{"fn": "finisher", "name": name}
+	}
+	for i, raw := range leanmodel.Ask(t, asks) {
+		var finisher bool
+		if err := json.Unmarshal(raw, &finisher); err != nil {
+			t.Fatal(err)
+		}
+		if want := typeutil.IsFinisher(methods[i]); finisher != want {
+			t.Errorf("%s: the Lean model says finisher = %v, and the analyzer says %v", methods[i], finisher, want)
+		}
+	}
+}
+
 func countFixShapes(seen map[string]int, p *leanmodel.Prog, edits []fixEdit, before, after int) {
 	discarded := leanmodel.DiscardedIDs(p)
 	kinds := map[string]bool{}
@@ -363,16 +350,31 @@ func countFixShapes(seen map[string]int, p *leanmodel.Prog, edits []fixEdit, bef
 	}
 }
 
-// leanFixFloors is the fewest programs, of the 1500 that the test makes, that
-// must have each shape. Each is about a third of what the generator makes. A
-// shape that falls under its floor is one that the test no longer holds the fix
-// to.
+func countPaths(seen map[string]int, paths, readOnce, touched int) {
+	if readOnce > 0 {
+		seen["program with a path that reads each value once"]++
+	}
+	if readOnce < paths {
+		seen["program with a path that reuses"]++
+	}
+	if readOnce == paths {
+		seen["program with no path that reuses"]++
+	}
+	if touched > 0 {
+		seen["program with such a path that the fix changes"]++
+	}
+}
+
 var leanFixFloors = map[string]int{
 	"program with edit reassign":                          120,
 	"program with edit sessionAfter":                      300,
 	"program with edit sessionAfterReassigned":            40,
 	"program with edit sessionTop":                        350,
 	"program with a reassignment and a parameter Session": 90,
+	"program with a path that reads each value once":      55,
+	"program with a path that reuses":                     470,
+	"program with no path that reuses":                    25,
+	"program with such a path that the fix changes":       25,
 	"program with no report":                              25,
 	"program with every report removed":                   350,
 	"program with some reports removed":                   90,

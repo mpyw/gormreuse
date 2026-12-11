@@ -24,7 +24,7 @@ Run every command that builds or runs code in the sandbox, as the repository's o
 | `proof/GormReuse/Reuse/Shape.lean`, `Origin.lean` | What a program must look like for the theorems (`WellFormed`, `PhiCovers`, as checks `grmodel` answers), and what a `reuse` report is about |
 | `proof/GormReuse/Reuse/Sound.lean` | The reuse theorems: per use (`chain_use_zero`, `clause_persists`), then two uses of one root (`uses_share`, `reuse_real`) |
 | `proof/GormReuse/Reuse/Guards.lean` | A program for each guard where the analyzer without it is wrong, the two false positives of the merge rule, and `WithContext(nil)` (#430) |
-| `proof/GormReuse/Reuse/Fix.lean`, `FixShape.lean`, `FixRemoves.lean` | The suggested fix (`internal/fix`) for programs with no merge after an `if` and no hand-off (`Prog.Family`): its edits, the fixed program, and the theorem that every report left on the fixed program is on a root the fix withholds |
+| `proof/GormReuse/Reuse/Fix.lean`, `FixShape.lean`, `FixRemoves.lean`, `FixSame.lean` | The suggested fix (`internal/fix`) for programs with no merge after an `if` and no hand-off (`Prog.Family`): its edits, the fixed program, the theorem that every report left on the fixed program is on a root the fix withholds, and the theorem that the fixed program builds the same queries on a path that reads each value once |
 | `proof/GormReuse/Reuse/Wire.lean`, `proof/Main.lean` | The model as a program, for `internal/typeutil/gorm_lean_test.go`, `lean_reuse_test.go` and `lean_fix_test.go` |
 
 ## Do not hide the risk in a hypothesis

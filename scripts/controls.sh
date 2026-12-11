@@ -155,9 +155,6 @@ control --lean "grmodel counts no certified report" proof/GormReuse/Reuse/Wire.l
     's/\("certified", \(reuse\.filter id\)\.length\)/("certified", 0)/' \
     $reuse_verdict
 
-# The suggested fix. The Go test applies the analyzer's fixes to generated
-# programs and holds the edits, and the reports on the fixed source, to the Lean
-# model of the fix. Each bug is in one side, and the other side catches it.
 fix_test="go test -tags leanmodel -count=1 -run TestLeanFix$ ."
 
 control "two uses of a root are a conflict" internal/fix/session.go \
@@ -173,9 +170,6 @@ control "a parameter is reassigned" internal/fix/param.go \
     's/return !typeutil\.HasGormDBResult\(p\.Parent\(\)\.Signature\.Results\(\)\) \|\| !g\.everyCallUsesResult\(origin\.Declared\(p\.Parent\(\)\)\)/return false/' \
     $fix_test
 
-# The Lean side. FixRemoves.lean pins the rules that its proof unfolds, so a bug
-# that still builds is one in a rule that no proof reads, and the differential
-# test is what finds it.
 control --lean "the Lean fix reassigns a finisher" proof/GormReuse/Reuse/Fix.lean \
     's/ && !isFinisher c\.name//' \
     $fix_test

@@ -6,19 +6,18 @@ import GormReuse.Reuse.Fix
 
 `Prog.Family` is the shape of the programs of `Fix.lean`. This file proves what
 the fixed program is made of (`mem_fixedEntries`), and what the analyzer traces
-each of its operands to: a parameter or a call of the original is its own root
-(`mutableRoots_orig`), and a Session copy has none (`mutableRoots_session`).
-`FixRemoves.lean` and `FixSame.lean` use them.
+each of its operands to. A parameter or a call of the original is its own root
+(`mutableRoots_orig`), and a Session copy has none (`mutableRoots_other`).
 -/
 
 namespace GormReuse.Reuse
 open GormReuse.Gorm
 
-/-- A program with no merge of a variable after an `if`, and no hand-off: calls
-of chain methods and finishers on `*gorm.DB` values, in sequence and in `if`s,
-built as go/ssa builds them (`WellFormed`). A discarded chain statement, which
-the fix reassigns, is at the top of the function, and nothing reads what it
-returns. -/
+/-- A program with no merge of a variable after an `if`, and no hand-off. It
+calls chain methods and finishers on `*gorm.DB` values, in sequence and in
+`if`s, built as go/ssa builds them (`WellFormed`). A discarded chain statement,
+which the fix reassigns, is at the top of the function, and nothing reads what
+it returns. -/
 structure Prog.Family (p : Prog) : Prop where
   wf : p.WellFormed
   params_nodup : p.params.Nodup
@@ -31,9 +30,6 @@ structure Prog.Family (p : Prog) : Prop where
 
 variable {p : Prog}
 
-/-- The checks that `grmodel` makes of each generated program, so that the
-theorems about the fix are held to programs that satisfy their hypotheses
-(`Prog.family_sound`). -/
 def Prog.family (p : Prog) : Bool :=
   p.wf && decide p.params.Nodup && !p.immutableParam
   && p.entries.all (fun e => match e.op with
@@ -71,8 +67,6 @@ theorem Prog.family_sound (h : p.family = true) : p.Family := by
     simp only [hop, hid, Bool.not_true, Bool.false_or] at this
     have := List.all_eq_true.1 this e' he'
     simpa [hop'] using this
-
-/-! ### The calls of the program -/
 
 theorem Prog.mem_calls {e : Entry} {c : Call} : (e, c) ∈ p.calls ↔ e ∈ p.entries ∧ e.op = .call c := by
   unfold Prog.calls
@@ -159,9 +153,6 @@ theorem Prog.dst_not_param (hf : p.Family) {e : Entry} {c : Call} (he : (e, c) �
   have := Prog.mem_calls.1 he
   exact hf.wf.2.2.1 e this.1 c.dst (by simp [Op.dst, this.2])
 
-
-/-! ### What the fixed program is made of -/
-
 theorem le_sum_of_mem' : ∀ (l : List Nat) (v : Nat), v ∈ l → v ≤ l.sum := by
   intro l
   induction l with
@@ -228,10 +219,6 @@ theorem Prog.sessionCall_cls (id v : Nat) : (p.sessionCall id v).cls = .immutabl
 theorem Prog.sessionCall_mutable (id v : Nat) : (p.sessionCall id v).effect.returnsMutable = false := by
   simp [Call.effect, Prog.sessionCall]
 
-
-/-! ### What the analyzer traces each operand of the fixed program to -/
-
-/-- A value of the original program: a parameter, or what a call makes. -/
 def Prog.IsOrig (p : Prog) (v : Val) : Prop :=
   v ∈ p.params ∨ ∃ o c, (o, c) ∈ p.calls ∧ c.dst = v
 

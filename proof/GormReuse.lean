@@ -17,4 +17,5 @@ import GormReuse.Reuse.Guards
 import GormReuse.Reuse.Fix
 import GormReuse.Reuse.FixShape
 import GormReuse.Reuse.FixRemoves
+import GormReuse.Reuse.FixSame
 import GormReuse.Reuse.Wire

@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import GormReuse.Reuse.FixShape
+import GormReuse.Reuse.FixSame
 
 /-!
 # The programs and verdicts as JSON
@@ -173,9 +173,16 @@ def Edit.toJson : Edit → Json
 
 /-- The fix of a program: its edits, and what the analyzer reports for the
 program once they are made. `family` is whether the theorems about the fix are
-about the program (`Prog.family_sound`). -/
+about the program (`Prog.family_sound`). `paths` is how many paths the program
+has, `readOnce` how many read each value once (`Prog.fix_same_sql` is about
+them), and `touched` how many of those run a call that the fix gave a
+`Session`, or reads one. -/
 def Prog.fix (p : Prog) : Json :=
+  let paths := assignments p.iteIds
+  let once := paths.filter p.readsOnceB
   Json.mkObj [("family", p.family), ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
-    ("verdict", Json.arr (p.fixedVerdict.map Report.toJson).toArray)]
+    ("verdict", Json.arr (p.fixedVerdict.map Report.toJson).toArray),
+    ("paths", paths.length), ("readOnce", once.length),
+    ("touched", (once.filter p.touched).length)]
 
 end GormReuse.Reuse

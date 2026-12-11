@@ -7,24 +7,12 @@ For a program of `Prog.Family`, every `reuse` report that the analyzer gives the
 fixed program is on a root that the fix did not touch because it refuses to
 (`Prog.withheld`), and that the original reuses (`Prog.reuses`). So a root that
 the fix is offered for has no report after it.
-
-The proof reads the two statements that a report pairs
-(`Prog.reuse_origin`), and says what each reads in the fixed program. A value of
-the original is its own root (`Prog.mutableRoots_orig`), and a Session copy
-has none (`Prog.mutableRoots_other`), so the two statements read one value `r`
-of the original. A Session reads `r` only when it is the one Session of `r`, so
-both statements are calls of the original, which read `r` after `rename`. Then
-`r` is not given a Session, so `Prog.conflict` is false for the root that it
-belongs to. A root with no conflict has no two statements that read it with the
-first not a reassignment, and a reassignment ends its segment.
 -/
 
 namespace GormReuse.Reuse
 open GormReuse.Gorm
 
 variable {p : Prog}
-
-/-! ### The roots that get a Session -/
 
 theorem Prog.segOf_spec (hwf : p.WellFormed) (u : Val) (P : Nat) :
     (p.segOf u P = u ∧ ∀ y ∈ p.reassigned u, ¬ y.1.pos < P) ∨
@@ -100,8 +88,8 @@ theorem Prog.sessionVals_of {u k : Val} (hu : u ∈ p.roots) (hfx : p.fixedRoot 
   simp only [hfx, ↓reduceIte]
   exact List.mem_filter.2 ⟨hk, hc⟩
 
-/-- A call of the original reads a value of the original, unless it is a
-Session copy. -/
+/-- A call of the original reads a Session copy, or a value that gets no
+Session. -/
 theorem Prog.rename_lt (hf : p.Family) {o : Entry} {c : Call} (hc : (o, c) ∈ p.calls)
     (h : p.rename (o, c) < p.bound) : p.sessionVals.contains (p.rename (o, c)) = false := by
   unfold Prog.rename at h ⊢
@@ -186,8 +174,8 @@ theorem Prog.mem_segUses {u k : Val} {o : Entry} {c : Call} :
   unfold Prog.segUses
   simp [List.mem_filter]
 
-/-- The two statements that a report pairs read one value of the original, and
-the fix does not touch it. -/
+/-- The two statements that a report pairs read one value of the original. The
+original reuses it, and the fix is withheld for it. -/
 theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
     (h₁ : (o₁, c₁) ∈ p.calls) (h₂ : (o₂, c₂) ∈ p.calls) {r : Val}
     (e₁ : p.rename (o₁, c₁) = r) (e₂ : p.rename (o₂, c₂) = r) (hr : r < p.bound)
@@ -246,8 +234,6 @@ theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
         rw [hcf] at this
         exact absurd this (by simp)
 
-/-! ### What reads a value in the fixed program -/
-
 theorem Prog.reader (hf : p.Family) {e : Entry} {v : Val} (he : e ∈ p.fixedEntries)
     (hv : e.operand = some v) :
     (∃ o c, (o, c) ∈ p.calls ∧ e = p.fixCall o c ∧ p.rename (o, c) = v)
@@ -278,7 +264,7 @@ theorem mem_of_mem_zipIdx {l : List Nat} {v i : Nat} (h : (v, i) ∈ l.zipIdx) :
 
 theorem reach_fixCall (p : Prog) (o o' : Entry) (c c' : Call) :
     reach (p.fixCall o c).asUse (p.fixCall o' c').asUse = reach o.asUse o'.asUse := by
-  simp only [reach, Entry.asUse, Prog.fixCall]
+  simp only [reach, Entry.asUse, Prog.fixCall, Prog.slot]
   by_cases h : o.pos < o'.pos
   · have h' : p.params.length + 2 * o.pos < p.params.length + 2 * o'.pos := by omega
     simp [h, h']
@@ -324,7 +310,7 @@ theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
       ⟨o₁, c₁, h₁, rfl, e₁⟩ | ⟨o₁, c₁, h₁, rfl, d₁, s₁⟩ | ⟨w₁, i₁, hw₁, rfl, d₁, s₁⟩ <;>
     rcases Prog.reader hf het' hvt' with
       ⟨o₂, c₂, h₂, rfl, e₂⟩ | ⟨o₂, c₂, h₂, rfl, d₂, s₂⟩ | ⟨w₂, i₂, hw₂, rfl, d₂, s₂⟩
-    · simp only [Prog.fixCall] at hpos
+    · simp only [Prog.fixCall, Prog.slot] at hpos
       rw [reach_fixCall] at hreach
       exact Prog.two_reads hf h₁ h₂ e₁ e₂ hlt (by omega) hreach
     · exact absurd s₂ (by rw [Prog.call_not_session hf h₁ e₁ hlt]; simp)
@@ -332,7 +318,7 @@ theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
     · exact absurd s₁ (by rw [Prog.call_not_session hf h₂ e₂ hlt]; simp)
     · have := Prog.dst_unique hf.wf h₁ h₂ (d₁.trans d₂.symm)
       subst this
-      simp only [Prog.fixAfter] at hpos
+      simp only [Prog.fixAfter, Prog.slot] at hpos
       exact absurd hpos (Nat.lt_irrefl _)
     · have e : c₁.dst = w₂ := d₁.trans d₂.symm
       exact absurd (by rw [e]; exact mem_of_mem_zipIdx hw₂) (Prog.dst_not_param hf h₁)
