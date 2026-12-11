@@ -91,11 +91,15 @@ inductive Node where
       (phis : List (Val × List Edge))
 
 /-- A function: the `*gorm.DB` parameters, and the body. Its parameters are
-mutable roots unless `immutableParam` (`isMutableParam`). -/
+mutable roots unless `immutableParam` (`isMutableParam`). `discards` are the
+calls that are an expression statement (`ast.ExprStmt`): their result is
+assigned to no variable. SSA does not show that, and only the suggested fix
+reads it (`Fix.lean`). -/
 structure Prog where
   params : List Val
   body : List Node
   immutableParam : Bool := false
+  discards : List Nat := []
 
 /-- What an entry of the flat program does. -/
 inductive Op where

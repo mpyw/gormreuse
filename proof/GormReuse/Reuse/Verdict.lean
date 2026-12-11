@@ -418,11 +418,14 @@ def Ctx.record (x : Ctx) (needs : Callee → Bool) : Trk :=
 /-- `Analyzer.Analyze` for one function: the violations the handlers found,
 then those that `DetectViolations` finds. Two of a kind at one statement are
 one report (`reportKey`). -/
-def Prog.analyze (g : Guards) (p : Prog) (needs : Callee → Bool) : List Report :=
-  let t := (p.ctx g).record needs
+def Ctx.analyze (x : Ctx) (needs : Callee → Bool) : List Report :=
+  let t := x.record needs
   let all := t.found ++ t.detect
   all.foldl (fun acc r =>
     if acc.any (fun r' => r'.kind == r.kind && r'.id == r.id) then acc else acc ++ [r]) []
+
+def Prog.analyze (g : Guards) (p : Prog) (needs : Callee → Bool) : List Report :=
+  (p.ctx g).analyze needs
 
 /-- `computeNeedsImmutableParam`: an `immutable-param` function that, with its
 parameter taken as mutable, reuses it. A trusted pure function is excluded. -/

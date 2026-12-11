@@ -190,6 +190,9 @@ func nodesJSON(ns []Node) []any {
 
 func (c *Call) json() map[string]any {
 	j := map[string]any{"t": "call", "id": c.ID, "dst": c.Dst, "recv": c.Recv, "name": c.Name}
+	if c.DstVar == "" {
+		j["discard"] = true
+	}
 	if c.Lit != nil {
 		j["lit"] = map[string]any{
 			"newDB": c.Lit.NewDB, "initialized": c.Lit.Initialized, "context": c.Lit.Context,

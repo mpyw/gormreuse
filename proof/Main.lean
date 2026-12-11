@@ -43,6 +43,10 @@ def describe (m : Method) : Json :=
 def call (j : Json) : Except String Json := do
   match (← j.getObjValAs? String "fn") with
   | "names" => return Json.arr (methods.map fun m => Json.str m.name).toArray
+  | "finisher" => return Json.bool (isFinisher (← j.getObjValAs? String "name"))
+  | "fix" =>
+    let p ← Prog.ofJson (← j.getObjVal? "prog")
+    return p.fix
   | "method" =>
     match Method.find? (← j.getObjValAs? String "name") with
     | some m => return describe m

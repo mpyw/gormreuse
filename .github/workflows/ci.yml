@@ -155,6 +155,11 @@ jobs:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v -run TestLeanReuseVerdict .
 
+      - name: Compare the suggested fix with the Lean model
+        env:
+          GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
+        run: go test -tags leanmodel -count=1 -v -run 'TestLeanFix$' .
+
       # Each seeded bug must make the comparison fail.
       - name: Seed bugs
         run: ./scripts/controls.sh

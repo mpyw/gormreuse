@@ -155,6 +155,40 @@ control --lean "grmodel counts no certified report" proof/GormReuse/Reuse/Wire.l
     's/\("certified", \(reuse\.filter id\)\.length\)/("certified", 0)/' \
     $reuse_verdict
 
+fix_test="go test -tags leanmodel -count=1 -run TestLeanFix$ ."
+
+control "two uses of a root are a conflict" internal/fix/session.go \
+    's/needs = usesConflict\(g\.cfg, uses, reassigned\)/needs = len(uses) >= 2/' \
+    $fix_test
+control "uses on exclusive arms conflict" internal/fix/use.go \
+    's/if a\.CanReach\(first\.Block, later\.Block\) \{/if a.CanReach(first.Block, later.Block) || true {/' \
+    $fix_test
+control "a finisher is reassigned" internal/fix/reassign.go \
+    's/use\.Method == "" \|\| typeutil\.IsFinisher\(use\.Method\) \|\|/use.Method == "" ||/' \
+    $fix_test
+control "a parameter is reassigned" internal/fix/param.go \
+    's/return !typeutil\.HasGormDBResult\(p\.Parent\(\)\.Signature\.Results\(\)\) \|\| !g\.everyCallUsesResult\(origin\.Declared\(p\.Parent\(\)\)\)/return false/' \
+    $fix_test
+
+control --lean "the Lean fix reassigns a finisher" proof/GormReuse/Reuse/Fix.lean \
+    's/ && !isFinisher c\.name//' \
+    $fix_test
+control --lean "the Lean fix withholds a local variable" proof/GormReuse/Reuse/Fix.lean \
+    's/p\.isParam r && !\(p\.reassigned r\)\.isEmpty/!(p.reassigned r).isEmpty/' \
+    $fix_test
+control --lean "the Lean fix puts a Session after a parameter" proof/GormReuse/Reuse/Fix.lean \
+    's/if p\.isParam k then Edit\.sessionTop k else Edit\.sessionAfter \(p\.defId k\)/Edit.sessionAfter (p.defId k)/' \
+    $fix_test
+control --lean "the Lean model lacks Update among the finishers" proof/GormReuse/Reuse/Fix.lean \
+    's/"Create", "Save", "Update",/"Create", "Save",/' \
+    $fix_test
+control --lean "grmodel reads no discarded statement" proof/GormReuse/Reuse/Wire.lean \
+    's/\| \.ok id, some \(\.bool true\) => \[id\]/| .ok id, some (.bool true) => []/' \
+    $fix_test
+control --lean "grmodel says no program is of the family" proof/GormReuse/Reuse/Wire.lean \
+    's/\("family", p\.family\)/("family", false)/' \
+    $fix_test
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
