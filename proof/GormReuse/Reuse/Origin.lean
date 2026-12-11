@@ -452,12 +452,12 @@ theorem Trk.reuse_origin {x : Ctx} {t : Trk} (hinv : t.Inv x) {rep : Report}
 
 /-- A report of `analyze` is one of the records, so it is of the instructions
 of the program. -/
-theorem Prog.reuse_origin (p : Prog) (g : Guards) (needs : Callee → Bool) {rep : Report}
-    (h : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse) :
-    (p.ctx g).FoundOrigin rep ∨ (p.ctx g).ReuseOrigin rep := by
-  have hinv := Trk.record_inv (p.ctx g) needs
-  have hall : rep ∈ (((p.ctx g).record needs).found ++ ((p.ctx g).record needs).detect) := by
-    unfold Prog.analyze at h
+theorem Ctx.reuse_origin (x : Ctx) (needs : Callee → Bool) {rep : Report}
+    (h : rep ∈ x.analyze needs) (hk : rep.kind = Kind.reuse) :
+    x.FoundOrigin rep ∨ x.ReuseOrigin rep := by
+  have hinv := Trk.record_inv x needs
+  have hall : rep ∈ ((x.record needs).found ++ (x.record needs).detect) := by
+    unfold Ctx.analyze at h
     simp only at h
     have : ∀ (l acc : List Report), rep ∈ l.foldl (fun acc r =>
         if acc.any (fun r' => r'.kind == r.kind && r'.id == r.id) then acc else acc ++ [r]) acc →
@@ -480,5 +480,10 @@ theorem Prog.reuse_origin (p : Prog) (g : Guards) (needs : Callee → Bool) {rep
     · simp at h'
     · exact h'
   exact Trk.reuse_origin hinv hall hk
+
+theorem Prog.reuse_origin (p : Prog) (g : Guards) (needs : Callee → Bool) {rep : Report}
+    (h : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse) :
+    (p.ctx g).FoundOrigin rep ∨ (p.ctx g).ReuseOrigin rep :=
+  Ctx.reuse_origin (p.ctx g) needs h hk
 
 end GormReuse.Reuse

@@ -14,4 +14,7 @@ import GormReuse.Reuse.Origin
 import GormReuse.Reuse.Run
 import GormReuse.Reuse.Sound
 import GormReuse.Reuse.Guards
+import GormReuse.Reuse.Fix
+import GormReuse.Reuse.FixShape
+import GormReuse.Reuse.FixRemoves
 import GormReuse.Reuse.Wire

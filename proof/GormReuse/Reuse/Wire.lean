@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import GormReuse.Reuse.Sound
+import GormReuse.Reuse.FixShape
 
 /-!
 # The programs and verdicts as JSON
@@ -9,7 +9,7 @@ sends. The shape of a program:
 
 ```
 {"params":[0],"immutableParam":false,"body":[NODE,...]}
-NODE = {"t":"call","id":1,"dst":2,"recv":0,"name":"Where","lit":LIT?}
+NODE = {"t":"call","id":1,"dst":2,"recv":0,"name":"Where","lit":LIT?,"discard":false?}
      | {"t":"hand","id":2,"src":2,"callee":CALLEE}
      | {"t":"ite","id":3,"then":[NODE,...],"else":[NODE,...]?,"phis":[[dst,EDGES],...]}
 EDGES = [[value,[[ite,taken],...]],...]   in the order of the predecessors
@@ -115,10 +115,28 @@ partial def Node.ofJson (j : Json) : Except String Node := do
     return .ite (← j.getObjValAs? Nat "id") th hasElse el phis
   | other => throw s!"unknown node {other}"
 
+/-- The ids of the calls that are an expression statement (`"discard":true`),
+in the nodes of a body, and the arms of its `if`s. -/
+partial def discardIds (nodes : Array Json) : List Nat :=
+  nodes.toList.flatMap fun n =>
+    match n.getObjVal? "t" with
+    | .ok (.str "call") =>
+      match n.getObjValAs? Nat "id", optField n "discard" with
+      | .ok id, some (.bool true) => [id]
+      | _, _ => []
+    | .ok (.str "ite") =>
+      let arm (k : String) := match optField n k with
+        | some a => (match a.getArr? with | .ok xs => discardIds xs | .error _ => [])
+        | none => []
+      arm "then" ++ arm "else"
+    | _ => []
+
 def Prog.ofJson (j : Json) : Except String Prog := do
+  let body ← (← field j "body").getArr?
   return { params := ← (← (← field j "params").getArr?).toList.mapM Json.getNat?,
-           body := ← (← (← field j "body").getArr?).toList.mapM Node.ofJson,
-           immutableParam := optBool j "immutableParam" }
+           body := ← body.toList.mapM Node.ofJson,
+           immutableParam := optBool j "immutableParam",
+           discards := discardIds body }
 
 def Kind.name : Kind → String
   | .reuse => "reuse"
@@ -147,5 +165,17 @@ def Prog.check (p : Prog) : Json :=
       fun r => q.certifies Guards.all r
   Json.mkObj [("wf", Json.bool (progs.all (·.1.wf))), ("cover", Json.bool (progs.all (·.1.coverB))),
     ("reuse", reuse.length), ("certified", (reuse.filter id).length)]
+
+def Edit.toJson : Edit → Json
+  | .reassign id => Json.mkObj [("kind", "reassign"), ("id", id)]
+  | .sessionAfter id => Json.mkObj [("kind", "sessionAfter"), ("id", id)]
+  | .sessionTop v => Json.mkObj [("kind", "sessionTop"), ("param", v)]
+
+/-- The fix of a program: its edits, and what the analyzer reports for the
+program once they are made. `family` is whether the theorems about the fix are
+about the program (`Prog.family_sound`). -/
+def Prog.fix (p : Prog) : Json :=
+  Json.mkObj [("family", p.family), ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
+    ("verdict", Json.arr (p.fixedVerdict.map Report.toJson).toArray)]
 
 end GormReuse.Reuse

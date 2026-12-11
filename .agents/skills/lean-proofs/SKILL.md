@@ -24,7 +24,8 @@ Run every command that builds or runs code in the sandbox, as the repository's o
 | `proof/GormReuse/Reuse/Shape.lean`, `Origin.lean` | What a program must look like for the theorems (`WellFormed`, `PhiCovers`, as checks `grmodel` answers), and what a `reuse` report is about |
 | `proof/GormReuse/Reuse/Sound.lean` | The reuse theorems: per use (`chain_use_zero`, `clause_persists`), then two uses of one root (`uses_share`, `reuse_real`) |
 | `proof/GormReuse/Reuse/Guards.lean` | A program for each guard where the analyzer without it is wrong, the two false positives of the merge rule, and `WithContext(nil)` (#430) |
-| `proof/GormReuse/Reuse/Wire.lean`, `proof/Main.lean` | The model as a program, for `internal/typeutil/gorm_lean_test.go` and `lean_reuse_test.go` |
+| `proof/GormReuse/Reuse/Fix.lean`, `FixShape.lean`, `FixRemoves.lean` | The suggested fix (`internal/fix`) for programs with no merge after an `if` and no hand-off (`Prog.Family`): its edits, the fixed program, and the theorem that every report left on the fixed program is on a root the fix withholds |
+| `proof/GormReuse/Reuse/Wire.lean`, `proof/Main.lean` | The model as a program, for `internal/typeutil/gorm_lean_test.go`, `lean_reuse_test.go` and `lean_fix_test.go` |
 
 ## Do not hide the risk in a hypothesis
 
@@ -60,12 +61,14 @@ A theorem about the analyzer rests on two ports.
 
 | Port | Compared with | Test |
 | --- | --- | --- |
-| The analyzer's model | The Go analyzer | `TestGormLeanMethodClasses` in `internal/typeutil` and `TestLeanReuseVerdict` in the root package (build tag `leanmodel`), through `proof/Main.lean` |
+| The analyzer's model | The Go analyzer | `TestGormLeanMethodClasses` in `internal/typeutil`, and `TestLeanReuseVerdict` and `TestLeanFix` in the root package (build tag `leanmodel`), through `proof/Main.lean` |
 | The framework's model | gorm, run on the same inputs | An oracle test that runs gorm. Not written yet: the method classes are compared with gorm's source through go/types, not with gorm's behavior. Run it in the sandbox, since it runs gorm's code |
 
 Expose the model in `Main.lean`. Seed a bug in `scripts/controls.sh` that each test must catch, one in the Go code and one in the Lean model that still builds. Don't change a ported definition to make a proof easier. Prove a lemma about it instead.
 
 `TestLeanReuseVerdict` sends the same generated programs to the analyzer, as Go, and to the Lean model, as JSON, and also asks `grmodel` whether each is `WellFormed` and `PhiCovers` and how many of its `reuse` reports the hypotheses of `reuse_real` hold for. A hypothesis of a theorem about programs is a check that the generated programs pass, and a floor on how many reports it holds for, not a sentence in a comment.
+
+`TestLeanFix` applies the analyzer's fixes to generated programs, as `-fix` does, and holds the edits, and the reports on the fixed source, to the model of `Fix.lean`. The fix is a rewrite of the source, so the test compares what it writes: the statement each edit is at, found by its line, since each statement of a generated program has a line of its own. The model says for each program whether the theorems about the fix are about it (`Prog.family`).
 
 A generator must vary every input the code branches on. The Go test takes every method that go/types finds on `*gorm.DB`, and has a floor for each class, so a class that no method reaches fails the test. Without the floor, a branch no input reaches passes every run.
 
