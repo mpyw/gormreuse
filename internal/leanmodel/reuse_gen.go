@@ -23,6 +23,9 @@ type Options struct {
 	Hands int
 	// Ifs is the chance, in percent, that a statement is an if.
 	Ifs int
+	// Fix makes programs of chain methods and finishers only, for the test of
+	// the suggested fix.
+	Fix bool
 }
 
 // sval is the value of a variable: a number, or the Phi of a join that is
@@ -39,6 +42,10 @@ type varState struct {
 	name  string
 	cur   *sval
 	reads int
+	// merge says that the variable may be written in an arm, so that a Phi
+	// merges its values. The programs of the suggested fix discard no chain
+	// on such a variable, and never write it in an arm otherwise.
+	merge bool
 }
 
 // sedge is a way into a block, and the arms that control takes to come in
@@ -73,6 +80,22 @@ type gen struct {
 	cur    *sblock
 	path   []Step
 	scope  []*varState
+	// force is the variable that the next call of a program of the suggested
+	// fix writes (see forceMerge).
+	force *varState
+	// declareMerge makes the first call of a program of the suggested fix
+	// declare a variable that may merge.
+	declareMerge bool
+	// preludeD is 1 when the next call of a program of the suggested fix
+	// declares a variable that never merges, and 2 when the call after it
+	// drops a chain on it.
+	preludeD int
+	dvar     *varState
+	// written is the variables that the arms of the if being made wrote.
+	written []*varState
+	// readNext is a variable that an if wrote and merged, which the next call
+	// reads, so that its Phi is not dead.
+	readNext *varState
 	// uses are the values that instructions read, resolved at the end.
 	uses []usage
 }
@@ -86,6 +109,9 @@ type usage struct {
 func Generate(seed uint64, n int, opt Options) []*Prog {
 	if opt.Hands == 0 {
 		opt.Hands = 14
+	}
+	if opt.Hands < 0 {
+		opt.Hands = 0
 	}
 	if opt.Ifs == 0 {
 		opt.Ifs = 22
@@ -139,6 +165,12 @@ func (g *gen) prog(i int) *Prog {
 	db := &varState{name: "db", cur: &sval{val: 0, resolved: true}}
 	db2 := &varState{name: "db2", cur: &sval{val: 1, resolved: true}}
 	g.scope = []*varState{db, db2}
+	g.force, g.readNext = nil, nil
+	g.declareMerge = g.opt.Fix && g.chance(60)
+	g.preludeD, g.dvar = 0, nil
+	if g.opt.Fix && g.chance(40) {
+		g.preludeD = 1
+	}
 	g.cur = g.newBlock()
 	p.Body = g.block(0, 2+g.pick(4))
 	g.cur.instrs++ // the return
@@ -160,7 +192,7 @@ func (g *gen) block(depth, n int) []Node {
 		switch {
 		case depth < 3 && roll < g.opt.Ifs:
 			out = append(out, Node{If: g.ifStmt(depth)})
-		case roll < g.opt.Ifs+g.opt.Hands:
+		case g.opt.Hands > 0 && roll < g.opt.Ifs+g.opt.Hands:
 			out = append(out, Node{Hand: g.hand()})
 			g.cur.instrs++
 		default:
@@ -201,6 +233,7 @@ func (g *gen) ifStmt(depth int) *If {
 
 	g.path[len(g.path)-1].Taken = true
 	g.cur = t
+	g.forceMerge()
 	s.Then = g.block(depth+1, 1+g.pick(3))
 	thenEnd := g.cur
 	thenEnd.env = g.snapshot()
@@ -213,6 +246,7 @@ func (g *gen) ifStmt(depth int) *If {
 	if s.HasElse {
 		g.path[len(g.path)-1].Taken = false
 		g.cur = e
+		g.forceMerge()
 		s.Else = g.block(depth+1, 1+g.pick(3))
 		elseEnd = g.cur
 		elseEnd.env = g.snapshot()
@@ -227,6 +261,10 @@ func (g *gen) ifStmt(depth int) *If {
 		if thenEnd.env[v] != pre[v] || elseEnd.env[v] != pre[v] {
 			v.cur = &sval{ite: d, node: s, v: v}
 		}
+	}
+	if g.opt.Fix && len(g.written) > 0 {
+		g.readNext = g.written[g.pick(len(g.written))]
+		g.written = g.written[:0]
 	}
 	g.cur = d
 	return s
@@ -331,6 +369,9 @@ func (g *gen) methodTable() []method {
 }
 
 func (g *gen) call() *Call {
+	if g.opt.Fix {
+		return g.fixCall()
+	}
 	table := g.methodTable()
 	m := table[g.pick(len(table))]
 	recv := g.scope[g.pick(len(g.scope))]
@@ -454,3 +495,134 @@ func (g *gen) calleeMethod(c Callee) method {
 	table := g.methodTable()
 	return table[g.pick(len(table))]
 }
+
+// fixCall is a call of the programs of the suggested fix: a chain method,
+// whose result is dropped, kept in a new variable, or written to a variable
+// that is not a parameter, or a finisher, whose result nothing reads. A chain
+// is dropped only at the top of the function, on a variable that is never
+// written in an arm, so that the fix's reassignment makes no Phi and no Phi
+// merges the value it reassigns. A variable is written in an arm only when it
+// may merge (varState.merge).
+func (g *gen) fixCall() *Call {
+	var m method
+	if g.chance(55) {
+		m = fixChainMethods[g.pick(len(fixChainMethods))]
+	} else {
+		m = fixFinishers[g.pick(len(fixFinishers))]
+	}
+	roll := g.pick(100)
+	forced := g.force
+	g.force = nil
+	if forced != nil {
+		m, roll = fixChainMethods[g.pick(len(fixChainMethods))], 100
+		g.written = append(g.written, forced)
+	}
+	declareMerge := g.declareMerge && forced == nil
+	if declareMerge {
+		g.declareMerge = false
+		m, roll = fixChainMethods[g.pick(len(fixChainMethods))], 50
+	}
+	top := len(g.path) == 0
+	var recv *varState
+	declareD := false
+	if g.preludeD > 0 && top && forced == nil && !declareMerge && g.readNext == nil {
+		m = fixChainMethods[g.pick(len(fixChainMethods))]
+		if g.preludeD == 1 {
+			g.preludeD, declareD, roll = 2, true, 50
+		} else {
+			g.preludeD, recv, roll = 0, g.dvar, 0
+		}
+	}
+	if g.readNext != nil {
+		if slices.Contains(g.scope, g.readNext) {
+			recv = g.readNext
+			if roll < 38 {
+				roll = 38
+			}
+		}
+		g.readNext = nil
+	}
+	if recv == nil && !m.finisher && roll < 38 {
+		var plain []*varState
+		for _, v := range g.scope {
+			if !v.merge {
+				plain = append(plain, v)
+			}
+		}
+		var locals []*varState
+		for _, v := range plain {
+			if v.name != "db" && v.name != "db2" {
+				locals = append(locals, v)
+			}
+		}
+		switch {
+		case top && len(locals) > 0 && g.chance(75):
+			recv = locals[g.pick(len(locals))]
+		case top && len(plain) > 0 && g.chance(45):
+			recv = plain[g.pick(len(plain))]
+		default:
+			roll = 50
+		}
+	}
+	if recv == nil {
+		recv = g.scope[g.pick(len(g.scope))]
+	}
+	recv.reads++
+	c := &Call{ID: g.newID(), Name: m.name, RecvVar: recv.name}
+	g.use(recv.cur, func(v int) { c.Recv = v })
+	c.Dst = g.fresh()
+	if m.finisher || roll < 38 {
+		return c
+	}
+	dst := &sval{val: c.Dst, resolved: true}
+	if forced != nil {
+		forced.cur = dst
+		c.DstVar = forced.name
+		return c
+	}
+	var targets []*varState
+	for _, v := range g.scope {
+		if v.name != "db" && v.name != "db2" && (top || v.merge) {
+			targets = append(targets, v)
+		}
+	}
+	declare := roll < 72
+	if !top && len(targets) > 0 {
+		declare = g.chance(55)
+	}
+	if declare || len(targets) == 0 {
+		v := g.newVar()
+		v.merge = declareMerge || (!declareD && g.chance(30))
+		if declareD {
+			g.dvar = v
+		}
+		v.cur = dst
+		c.DstVar, c.Declare = v.name, true
+		g.scope = append(g.scope, v)
+		return c
+	}
+	v := targets[g.pick(len(targets))]
+	v.cur = dst
+	c.DstVar = v.name
+	return c
+}
+
+// forceMerge makes the first call of an arm of a program of the suggested fix
+// write a variable that may merge, often enough that the programs have merges.
+func (g *gen) forceMerge() {
+	if !g.opt.Fix || !g.chance(50) {
+		return
+	}
+	var merges []*varState
+	for _, v := range g.scope {
+		if v.merge && v.name != "db" && v.name != "db2" {
+			merges = append(merges, v)
+		}
+	}
+	if len(merges) > 0 {
+		g.force = merges[g.pick(len(merges))]
+	}
+}
+
+// AllCalls lists every call of the program, in every arm.
+func AllCalls(p *Prog) []*Call { return collectCalls(p.Body) }

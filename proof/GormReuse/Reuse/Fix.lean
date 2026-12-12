@@ -5,10 +5,10 @@ import GormReuse.Reuse.Sound
 
 A port of `internal/fix` (`Generator.Generate`, generator.go:162, and what it
 calls) for the programs of `Prog.Family`. Such a program calls chain methods
-and finishers on `*gorm.DB` values, in sequence and in `if`s, with no merge of
-a variable after an `if` and no hand-off. For such a program go/ssa builds no
-`Phi`, so every `*gorm.DB` value is a root of its own, which is a parameter or
-the result of a call.
+and finishers on `*gorm.DB` values, in sequence and in `if`s, with no hand-off.
+A variable that an arm writes is merged after the `if` by a `Phi`. A root is
+the result of a call or a parameter, and a root that a `Phi` merges is a
+*merged root* (`Prog.phiEdgeVals`).
 
 The fix has two phases (the package comment of `internal/fix`,
 generator.go:1-35).
@@ -33,15 +33,25 @@ The fix is withheld for a parameter that has a discarded chain
 reassignment reaches the caller only through a result, and the functions of the
 family return no `*gorm.DB`.
 
+The port has no rule for a merged root. `Generate` gives the other edges of a
+`Phi` a Session too (`mergedEdges`, merge.go:30, `phiMergedEdges`, merge.go:244,
+`mergingPhis`, merge.go:195), and the port does not, so `fixedRoot` leaves a
+merged root alone and `fix_removes` says what such a root may keep. One pass is
+not always enough for it, because the tracer takes the root of a `Phi` from its
+first edge: `merge_fix_needs_second_pass` (FixMerge.lean, #435).
+
 Every guard of `Generate` that the family cannot reach is not here. These are
 `changedElsewhere` (a hand-off, `go`, `defer`, a struct that holds the root),
 `finisherErrorChanges` (the program reads no `Error`), `SessionDropsState` (no
-`Attrs`, `Assign`, `InstanceSet`), the merged roots (merge.go), and the loops
-(`usedAgainInLoop`, use.go:111). A program of the model has no variables, so it
-cannot write the variable of a parameter (`paramOfVar`, param.go:137: #373),
-which the fix withholds for a root that is a call result. The generator of
-`lean_fix_test.go` writes no such variable.
-`lean_fix_test.go` holds the fix to this port on generated programs.
+`Attrs`, `Assign`, `InstanceSet`), `mergedDropsState` (merge.go:87),
+`mergedDiscardedChains` (merge.go:107; the family discards a chain only on a
+variable that no `Phi` merges, `discard_merge`), `mergedParamFixes`
+(merge.go:66), and the loops (`usedAgainInLoop`, use.go:111). A program of the
+model has no variables, so it cannot write the variable of a parameter
+(`paramOfVar`, param.go:137: #373), which the fix withholds for a root that is
+a call result. The generator of `lean_fix_test.go` writes no such variable.
+`lean_fix_test.go` and `lean_fix_merge_test.go` hold the fix to this port on
+generated programs.
 
 The fixed program (`fixedEntries`) is the `Session`s of the parameters, then each
 instruction of the original with the operand it reads, and the `Session` of the
@@ -129,15 +139,30 @@ def Prog.conflict (p : Prog) (r k : Val) : Bool :=
 def Prog.withheld (p : Prog) (r : Val) : Bool :=
   p.isParam r && !(p.reassigned r).isEmpty
 
+def Prog.roots (p : Prog) : List Val :=
+  p.params ++ p.calls.map (·.2.dst)
+
+/-- The values that a `Phi` merges, which are its edges. The merge rules of
+`internal/fix` (merge.go) are for a root that a `Phi` takes. The port has none
+of them, so it leaves such a value as it is (`Prog.fixedRoot`). -/
+def Prog.phiEdgeVals (p : Prog) : List Val :=
+  p.entries.flatMap fun e => e.op.edges
+
+/-- The values that a `Phi` makes or merges. -/
+def Prog.phiVals (p : Prog) : List Val :=
+  p.entries.flatMap fun e =>
+    match e.op with
+    | .phi d _ es => d :: es.map (·.1)
+    | _ => []
+
+/-- A root that the fix is offered for: a parameter or the result of a call
+that the original reuses, which is not withheld, and no `Phi` merges. -/
 def Prog.fixedRoot (p : Prog) (r : Val) : Bool :=
-  p.reuses r && !p.withheld r
+  p.roots.contains r && p.reuses r && !p.withheld r && !p.phiEdgeVals.contains r
 
 /-- The roots of `r` that get a Session (`findRootsNeedingSession`, session.go:96). -/
 def Prog.sessionKeys (p : Prog) (r : Val) : List Val :=
   if p.fixedRoot r then (p.keys r).filter (p.conflict r) else []
-
-def Prog.roots (p : Prog) : List Val :=
-  p.params ++ p.calls.map (·.2.dst)
 
 def Prog.sessionVals (p : Prog) : List Val :=
   p.roots.flatMap p.sessionKeys
@@ -159,7 +184,7 @@ def Prog.fixEdits (p : Prog) : List Edit :=
   p.roots.flatMap p.rootEdits
 
 def Prog.bound (p : Prog) : Nat :=
-  (p.params ++ p.calls.flatMap fun u => [u.2.dst, u.2.recv]).sum + 1
+  (p.params ++ p.calls.flatMap (fun u => [u.2.dst, u.2.recv]) ++ p.phiVals).sum + 1
 
 def Prog.idBound (p : Prog) : Nat :=
   (p.calls.map (·.2.id)).sum + 1

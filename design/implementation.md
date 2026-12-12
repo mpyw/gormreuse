@@ -155,6 +155,7 @@ gormreuse/
 ├── docs_test.go                 # These notes name only code that exists; the README pins name the latest release
 ├── growth_test.go               # TestAllocationGrowth: allocation and search-step growth on generated shapes (#302, #350)
 ├── lean_fix_test.go             # TestLeanFix: the analyzer's fixes, applied to generated programs, must make the edits of the Lean model, and the fixed source must get its reports
+├── lean_fix_merge_test.go       # TestLeanFix with a merge after an if: the edits and reports that the Lean model speaks of, and a second pass for a merged root
 ├── lean_reuse_test.go           # TestLeanReuseVerdict: generated programs, as Go through the analyzer and as JSON through the Lean model, must get the same reports
 ├── cmd/gormreuse/
 │   ├── main.go                  # CLI entry point (singlechecker)
