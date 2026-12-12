@@ -7,7 +7,8 @@ import GormReuse.Reuse.Fix
 `Prog.Family` is the shape of the programs of `Fix.lean`. This file proves what
 the fixed program is made of (`mem_fixedEntries`), and what the analyzer traces
 each of its operands to. A parameter or a call of the original is its own root
-(`mutableRoots_orig`), and a Session copy has none (`mutableRoots_other`).
+(`mutableRoots_orig`), and a Session copy has none, unless a `Phi` merges it
+(`mutableRoots_nonorig`).
 -/
 
 namespace GormReuse.Reuse

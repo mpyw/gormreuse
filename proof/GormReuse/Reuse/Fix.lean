@@ -5,10 +5,10 @@ import GormReuse.Reuse.Sound
 
 A port of `internal/fix` (`Generator.Generate`, generator.go:162, and what it
 calls) for the programs of `Prog.Family`. Such a program calls chain methods
-and finishers on `*gorm.DB` values, in sequence and in `if`s, with no merge of
-a variable after an `if` and no hand-off. For such a program go/ssa builds no
-`Phi`, so every `*gorm.DB` value is a root of its own, which is a parameter or
-the result of a call.
+and finishers on `*gorm.DB` values, in sequence and in `if`s, with no hand-off.
+A variable that an arm writes is merged after the `if` by a `Phi`. A root is
+the result of a call or a parameter, and a root that a `Phi` merges is a
+*merged root* (`Prog.phiEdgeVals`).
 
 The fix has two phases (the package comment of `internal/fix`,
 generator.go:1-35).
@@ -33,15 +33,25 @@ The fix is withheld for a parameter that has a discarded chain
 reassignment reaches the caller only through a result, and the functions of the
 family return no `*gorm.DB`.
 
+The port has no rule for a merged root. `Generate` gives the other edges of a
+`Phi` a Session too (`mergedEdges`, merge.go:30, `phiMergedEdges`, merge.go:244,
+`mergingPhis`, merge.go:195), and the port does not, so `fixedRoot` leaves a
+merged root alone and `fix_removes` says what such a root may keep. One pass is
+not always enough for it, because the tracer takes the root of a `Phi` from its
+first edge: `merge_fix_needs_second_pass` (FixMerge.lean, #435).
+
 Every guard of `Generate` that the family cannot reach is not here. These are
 `changedElsewhere` (a hand-off, `go`, `defer`, a struct that holds the root),
 `finisherErrorChanges` (the program reads no `Error`), `SessionDropsState` (no
-`Attrs`, `Assign`, `InstanceSet`), the merged roots (merge.go), and the loops
-(`usedAgainInLoop`, use.go:111). A program of the model has no variables, so it
-cannot write the variable of a parameter (`paramOfVar`, param.go:137: #373),
-which the fix withholds for a root that is a call result. The generator of
-`lean_fix_test.go` writes no such variable.
-`lean_fix_test.go` holds the fix to this port on generated programs.
+`Attrs`, `Assign`, `InstanceSet`), `mergedDropsState` (merge.go:87),
+`mergedDiscardedChains` (merge.go:107; the family discards a chain only on a
+variable that no `Phi` merges, `discard_merge`), `mergedParamFixes`
+(merge.go:66), and the loops (`usedAgainInLoop`, use.go:111). A program of the
+model has no variables, so it cannot write the variable of a parameter
+(`paramOfVar`, param.go:137: #373), which the fix withholds for a root that is
+a call result. The generator of `lean_fix_test.go` writes no such variable.
+`lean_fix_test.go` and `lean_fix_merge_test.go` hold the fix to this port on
+generated programs.
 
 The fixed program (`fixedEntries`) is the `Session`s of the parameters, then each
 instruction of the original with the operand it reads, and the `Session` of the

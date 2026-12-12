@@ -201,7 +201,7 @@ theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
         · exfalso
           have hw' : p.withheld r = false := by simpa using hw
           have : p.fixedRoot r = true := by
-            simp [Prog.fixedRoot, List.contains_iff_mem, hro, hreu, hw', hm]
+            simp [Prog.fixedRoot, hro, hreu, hw', hm]
           rw [hnf] at this
           cases this
     · exact absurd (hu ▸ hf1) (by simp [hf2])

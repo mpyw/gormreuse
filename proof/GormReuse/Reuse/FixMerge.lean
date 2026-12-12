@@ -8,7 +8,8 @@ import GormReuse.Reuse.FixRemoves
 that is not vacuous. The analyzer reports once, the fix removes that report (a
 `Session` where `internal/fix` puts it, found by running it), and the analyzer
 reports the same line again with another root. A second pass of the fix
-removes it. `lean_fix_test.go` holds the three programs to the analyzer.
+removes it (#435). `lean_fix_merge_test.go` holds the three programs to the
+analyzer.
 -/
 
 namespace GormReuse.Reuse

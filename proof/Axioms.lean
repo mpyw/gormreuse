@@ -197,6 +197,7 @@ import GormReuse
 #print axioms GormReuse.Reuse.mem_sortEntries
 #print axioms GormReuse.Reuse.mem_trace
 #print axioms GormReuse.Reuse.mem_usesOf
+#print axioms GormReuse.Reuse.merge_fix_needs_second_pass
 #print axioms GormReuse.Reuse.merge_report_can_be_false
 #print axioms GormReuse.Reuse.no_redef
 #print axioms GormReuse.Reuse.no_redef_own
@@ -219,6 +220,7 @@ import GormReuse
 #print axioms GormReuse.Reuse.Prog.filter_flatMap_fixEntry
 #print axioms GormReuse.Reuse.Prog.fix_removes
 #print axioms GormReuse.Reuse.Prog.fix_removes_offered
+#print axioms GormReuse.Reuse.Prog.fix_removes_offered_merged
 #print axioms GormReuse.Reuse.Prog.fix_same_sql
 #print axioms GormReuse.Reuse.Prog.fixed_dst_orig
 #print axioms GormReuse.Reuse.Prog.fixedCtx_entries
@@ -227,6 +229,7 @@ import GormReuse
 #print axioms GormReuse.Reuse.Prog.fixedTrace
 #print axioms GormReuse.Reuse.Prog.fixEntry_call
 #print axioms GormReuse.Reuse.Prog.fixEntry_path
+#print axioms GormReuse.Reuse.Prog.flatB_sound
 #print axioms GormReuse.Reuse.Prog.frontier_param
 #print axioms GormReuse.Reuse.Prog.lt_bound_dst
 #print axioms GormReuse.Reuse.Prog.lt_bound_param
@@ -234,13 +237,14 @@ import GormReuse
 #print axioms GormReuse.Reuse.Prog.mem_calls
 #print axioms GormReuse.Reuse.Prog.mem_fixedEntries
 #print axioms GormReuse.Reuse.Prog.mem_keys_segOf
+#print axioms GormReuse.Reuse.Prog.mem_phiEdgeVals
 #print axioms GormReuse.Reuse.Prog.mem_reassigned
-#print axioms GormReuse.Reuse.Prog.mem_roots_recv
+#print axioms GormReuse.Reuse.Prog.mem_roots_of_fixed
 #print axioms GormReuse.Reuse.Prog.mem_segUses
 #print axioms GormReuse.Reuse.Prog.mem_sessionVals
 #print axioms GormReuse.Reuse.Prog.mem_usesOf
+#print axioms GormReuse.Reuse.Prog.mutableRoots_nonorig
 #print axioms GormReuse.Reuse.Prog.mutableRoots_orig
-#print axioms GormReuse.Reuse.Prog.mutableRoots_other
 #print axioms GormReuse.Reuse.Prog.not_session_recv
 #print axioms GormReuse.Reuse.Prog.own
 #print axioms GormReuse.Reuse.Prog.own_eq
@@ -255,7 +259,8 @@ import GormReuse
 #print axioms GormReuse.Reuse.Prog.rename_eq
 #print axioms GormReuse.Reuse.Prog.rename_lt
 #print axioms GormReuse.Reuse.Prog.reuse_origin
-#print axioms GormReuse.Reuse.Prog.rootOf_other
+#print axioms GormReuse.Reuse.Prog.rootOf_nonorig
+#print axioms GormReuse.Reuse.Prog.roots_of_merged
 #print axioms GormReuse.Reuse.Prog.same_sql_aux
 #print axioms GormReuse.Reuse.Prog.segOf_spec
 #print axioms GormReuse.Reuse.Prog.sessionCall_cls
