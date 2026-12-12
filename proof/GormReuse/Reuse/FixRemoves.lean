@@ -4,9 +4,10 @@ import GormReuse.Reuse.FixShape
 # The fix removes the report
 
 For a program of `Prog.Family`, every `reuse` report that the analyzer gives the
-fixed program is on a root that the fix did not touch because it refuses to
-(`Prog.withheld`), and that the original reuses (`Prog.reuses`). So a root that
-the fix is offered for has no report after it.
+fixed program is on a root that a `Phi` merges, or on a root that the fix did
+not touch because it refuses to (`Prog.withheld`) and that the original reuses
+(`Prog.reuses`). So a root that the fix is offered for, and that no `Phi`
+merges, has no report after it.
 -/
 
 namespace GormReuse.Reuse
@@ -61,12 +62,10 @@ theorem Prog.unread (hf : p.Family) {u : Val} {y : Entry × Call} (hy : y ∈ p.
   have hc' := Prog.mem_calls.1 hc
   exact hf.discard_unread y.1 hy'.1 y.2 hy'.2.1 (Prog.reassigned_discard hy) o hc'.1 c hc'.2
 
-theorem Prog.mem_roots_recv (hf : p.Family) {o : Entry} {c : Call} (hc : (o, c) ∈ p.calls) :
-    c.recv ∈ p.roots := by
-  unfold Prog.roots
-  rcases Prog.recv_avail hf hc with h | ⟨d, hd, hdd, _⟩
-  · exact List.mem_append_left _ h
-  · exact List.mem_append_right _ (List.mem_map.2 ⟨d, hd, hdd⟩)
+theorem Prog.mem_roots_of_fixed {r : Val} (h : p.fixedRoot r = true) : r ∈ p.roots := by
+  unfold Prog.fixedRoot at h
+  simp only [Bool.and_eq_true] at h
+  exact List.contains_iff_mem.1 h.1.1.1
 
 theorem Prog.mem_sessionVals {k : Val} (h : p.sessionVals.contains k = true) :
     ∃ u, u ∈ p.roots ∧ p.fixedRoot u = true ∧ k ∈ p.keys u ∧ p.conflict u k = true := by
@@ -175,12 +174,13 @@ theorem Prog.mem_segUses {u k : Val} {o : Entry} {c : Call} :
   simp [List.mem_filter]
 
 /-- The two statements that a report pairs read one value of the original. The
-original reuses it, and the fix is withheld for it. -/
+original reuses it, and the fix is withheld for it, or a `Phi` merges it. -/
 theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
     (h₁ : (o₁, c₁) ∈ p.calls) (h₂ : (o₂, c₂) ∈ p.calls) {r : Val}
     (e₁ : p.rename (o₁, c₁) = r) (e₂ : p.rename (o₂, c₂) = r) (hr : r < p.bound)
+    (hro : r ∈ p.roots)
     (hlt : o₁.pos < o₂.pos) (hreach : reach o₁.asUse o₂.asUse = true) :
-    p.reuses r = true ∧ p.withheld r = true := by
+    p.reuses r = true ∧ (p.withheld r = true ∨ r ∈ p.phiEdgeVals) := by
   have hu : c₁.recv = c₂.recv := Prog.own_eq hf h₁ h₂ e₁ e₂ hr
   have m₁ := Prog.mem_calls.1 h₁
   have m₂ := Prog.mem_calls.1 h₂
@@ -193,8 +193,17 @@ theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
           Prog.mem_usesOf.2 ⟨m₂.1, m₂.2, hr2⟩, hlt, hreach⟩
       refine ⟨hreu, ?_⟩
       have hnf : p.fixedRoot r = false := hr1 ▸ hf1
-      unfold Prog.fixedRoot at hnf
-      simpa [hreu] using hnf
+      by_cases hw : p.withheld r = true
+      · exact Or.inl hw
+      · refine Or.inr ?_
+        by_cases hm : r ∈ p.phiEdgeVals
+        · exact hm
+        · exfalso
+          have hw' : p.withheld r = false := by simpa using hw
+          have : p.fixedRoot r = true := by
+            simp [Prog.fixedRoot, List.contains_iff_mem, hro, hreu, hw', hm]
+          rw [hnf] at this
+          cases this
     · exact absurd (hu ▸ hf1) (by simp [hf2])
   · rcases Prog.rename_cases hf h₂ e₂ hr with ⟨hf2, _⟩ | ⟨hf2, hs2, _⟩
     · exact absurd (hu ▸ hf1) (by simp [hf2])
@@ -203,7 +212,7 @@ theorem Prog.two_reads (hf : p.Family) {o₁ o₂ : Entry} {c₁ c₂ : Call}
       have hcf : p.conflict c₁.recv r = false := by
         cases hc : p.conflict c₁.recv r
         · rfl
-        · have := Prog.sessionVals_of (Prog.mem_roots_recv hf h₁) hf1 (hs1 ▸ Prog.mem_keys_segOf hf.wf _ _) hc
+        · have := Prog.sessionVals_of (Prog.mem_roots_of_fixed hf1) hf1 (hs1 ▸ Prog.mem_keys_segOf hf.wf _ _) hc
           rw [hn1] at this
           exact absurd this (by simp)
       have s₁ : (o₁, c₁) ∈ p.segUses c₁.recv r :=
@@ -240,13 +249,21 @@ theorem Prog.reader (hf : p.Family) {e : Entry} {v : Val} (he : e ∈ p.fixedEnt
     ∨ (∃ o c, (o, c) ∈ p.calls ∧ e = p.fixAfter o c ∧ c.dst = v ∧ p.sessionVals.contains v = true)
     ∨ (∃ w i, (w, i) ∈ p.params.zipIdx ∧ e = p.fixTop w i ∧ w = v
         ∧ p.sessionVals.contains v = true) := by
-  rcases (Prog.mem_fixedEntries hf).1 he with ⟨o, c, ho, rfl⟩ | ⟨o, c, ho, hs, rfl⟩ | ⟨w, i, hw, hs, rfl⟩
+  rcases (Prog.mem_fixedEntries hf).1 he with
+    ⟨o, c, ho, rfl⟩ | ⟨o, c, ho, hs, rfl⟩ | ⟨w, i, hw, hs, rfl⟩ | ⟨_, d, i, es, hop⟩
   · refine Or.inl ⟨o, c, ho, rfl, ?_⟩
     simpa [Prog.fixCall, Entry.operand] using hv
   · have : c.dst = v := by simpa [Prog.fixAfter, Prog.sessionCall, Entry.operand] using hv
     exact Or.inr (Or.inl ⟨o, c, ho, rfl, this, this ▸ hs⟩)
   · have : w = v := by simpa [Prog.fixTop, Prog.sessionCall, Entry.operand] using hv
     exact Or.inr (Or.inr ⟨w, i, hw, rfl, this, this ▸ hs⟩)
+  · have : e.operand = none := by
+      obtain ⟨op, b, ps, pa⟩ := e
+      simp only at hop
+      subst hop
+      rfl
+    rw [this] at hv
+    cases hv
 
 theorem zipIdx_inj {l : List Nat} (hn : l.Nodup) {v i i' : Nat} (h : (v, i) ∈ l.zipIdx)
     (h' : (v, i') ∈ l.zipIdx) : i = i' := by
@@ -277,33 +294,44 @@ theorem Prog.call_not_session (hf : p.Family) {o : Entry} {c : Call} (h : (o, c)
   rwa [e] at this
 
 /-- Every `reuse` report that the analyzer gives the fixed program is on a root
-that the original reuses, and that the fix is withheld for. A program with no
-such root has no report after the fix. -/
+that a `Phi` merges, or on a root that the original reuses and the fix is
+withheld for. The fix of `internal/fix` is made for a merged root too
+(merge.go), and the port is not (`Prog.fixedRoot`): what the port says is that
+the report of a root that is not merged is gone, and `merge_fix_needs_second_pass`
+is a merged root whose report the fix leaves. A program with no such root has no
+report after the fix. -/
 theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
     (hrep : rep ∈ p.fixedVerdict g) (hk : rep.kind = Kind.reuse) :
-    ∃ r, rep.root = some r ∧ p.reuses r = true ∧ p.withheld r = true := by
+    ∃ r, rep.root = some r ∧ ((p.reuses r = true ∧ p.withheld r = true) ∨ r ∈ p.phiEdgeVals) := by
   rcases Ctx.reuse_origin (p.fixedCtx g) (fun _ => false) hrep hk with
-    ⟨e, he, v, r, hv, _, _, hdrop⟩ | ⟨es, hes, et, het, vs, vt, r, sid, hvs, hvt, _, _, hroot,
+    ⟨e, he, v, r, hv, _, hroot, hdrop⟩ | ⟨es, hes, et, het, vs, vt, r, sid, hvs, hvt, _, _, hroot,
       _, hrs, hrt, hpos, hreach⟩
-  · exfalso
+  · refine ⟨r, hroot, Or.inr ?_⟩
     by_cases hv' : p.IsOrig v
     · rw [Prog.mutableRoots_orig g hf hv'] at hdrop; simp at hdrop
-    · rw [Prog.mutableRoots_other g hf hv'] at hdrop; simp at hdrop
-  · have hroots : ∀ {v r : Val}, r ∈ (p.fixedCtx g).mutableRoots v → p.IsOrig v ∧ v = r := by
-      intro v r h
-      by_cases hv' : p.IsOrig v
-      · rw [Prog.mutableRoots_orig g hf hv'] at h
-        exact ⟨hv', (List.mem_singleton.1 h).symm⟩
-      · rw [Prog.mutableRoots_other g hf hv'] at h; simp at h
-    obtain ⟨hos, hvsr⟩ := hroots hrs
-    obtain ⟨_, hvtr⟩ := hroots hrt
+    · exact Prog.mutableRoots_nonorig g hf hv' (List.mem_of_mem_drop hdrop)
+  · refine ⟨r, hroot, ?_⟩
+    refine (Classical.em (p.IsOrig vs)).elim (fun hos => ?_)
+      (fun hos => Or.inr (Prog.mutableRoots_nonorig g hf hos hrs))
+    refine (Classical.em (p.IsOrig vt)).elim (fun hot => ?_)
+      (fun hot => Or.inr (Prog.mutableRoots_nonorig g hf hot hrt))
+    have hvsr : vs = r := by
+      rw [Prog.mutableRoots_orig g hf hos] at hrs
+      exact (List.mem_singleton.1 hrs).symm
+    have hvtr : vt = r := by
+      rw [Prog.mutableRoots_orig g hf hot] at hrt
+      exact (List.mem_singleton.1 hrt).symm
     have hvs' : es.operand = some r := hvsr ▸ hvs
     have hvt' : et.operand = some r := hvtr ▸ hvt
     have hlt : r < p.bound := by
       rcases hos with h | ⟨o, c, ho, hd⟩
       · exact hvsr ▸ Prog.lt_bound_param h
       · exact hvsr ▸ hd ▸ Prog.lt_bound_dst ho
-    refine ⟨r, hroot, ?_⟩
+    have hro : r ∈ p.roots := by
+      unfold Prog.roots
+      rcases hos with h | ⟨o, c, ho, hd⟩
+      · exact List.mem_append_left _ (hvsr ▸ h)
+      · exact List.mem_append_right _ (List.mem_map.2 ⟨(o, c), ho, hvsr ▸ hd⟩)
     have hes' : es ∈ p.fixedEntries := hes
     have het' : et ∈ p.fixedEntries := het
     rcases Prog.reader hf hes' hvs' with
@@ -312,7 +340,8 @@ theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
       ⟨o₂, c₂, h₂, rfl, e₂⟩ | ⟨o₂, c₂, h₂, rfl, d₂, s₂⟩ | ⟨w₂, i₂, hw₂, rfl, d₂, s₂⟩
     · simp only [Prog.fixCall, Prog.slot] at hpos
       rw [reach_fixCall] at hreach
-      exact Prog.two_reads hf h₁ h₂ e₁ e₂ hlt (by omega) hreach
+      obtain ⟨hre, hw⟩ := Prog.two_reads hf h₁ h₂ e₁ e₂ hlt hro (by omega) hreach
+      exact hw.elim (fun hw => Or.inl ⟨hre, hw⟩) Or.inr
     · exact absurd s₂ (by rw [Prog.call_not_session hf h₁ e₁ hlt]; simp)
     · exact absurd s₂ (by rw [Prog.call_not_session hf h₁ e₁ hlt]; simp)
     · exact absurd s₁ (by rw [Prog.call_not_session hf h₂ e₂ hlt]; simp)
@@ -330,14 +359,27 @@ theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
       simp only [Prog.fixTop] at hpos
       exact absurd hpos (Nat.lt_irrefl _)
 
-/-- The fix is offered for every root that the original reuses, and then the
-fixed program has no `reuse` report. -/
-theorem Prog.fix_removes_offered (hf : p.Family) (g : Guards)
+/-- The fix is offered for every root that the original reuses. A `reuse`
+report that remains is on a root that a `Phi` merges. -/
+theorem Prog.fix_removes_offered_merged (hf : p.Family) (g : Guards)
     (hoffer : ∀ r, p.reuses r = true → p.withheld r = false) {rep : Report}
-    (hrep : rep ∈ p.fixedVerdict g) : rep.kind ≠ Kind.reuse := by
+    (hrep : rep ∈ p.fixedVerdict g) (hk : rep.kind = Kind.reuse) :
+    ∃ r, rep.root = some r ∧ r ∈ p.phiEdgeVals := by
+  obtain ⟨r, hr, h⟩ := Prog.fix_removes hf g hrep hk
+  refine ⟨r, hr, ?_⟩
+  rcases h with ⟨hre, hw⟩ | h
+  · rw [hoffer r hre] at hw
+    exact absurd hw (by simp)
+  · exact h
+
+/-- The fix is offered for every root that the original reuses, and no `Phi`
+merges a value: the fixed program has no `reuse` report. -/
+theorem Prog.fix_removes_offered (hf : p.Family) (g : Guards)
+    (hoffer : ∀ r, p.reuses r = true → p.withheld r = false) (hflat : p.phiEdgeVals = [])
+    {rep : Report} (hrep : rep ∈ p.fixedVerdict g) : rep.kind ≠ Kind.reuse := by
   intro hk
-  obtain ⟨r, _, hre, hw⟩ := Prog.fix_removes hf g hrep hk
-  rw [hoffer r hre] at hw
-  exact absurd hw (by simp)
+  obtain ⟨r, _, hm⟩ := Prog.fix_removes_offered_merged hf g hoffer hrep hk
+  rw [hflat] at hm
+  exact absurd hm (by simp)
 
 end GormReuse.Reuse

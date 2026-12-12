@@ -129,15 +129,30 @@ def Prog.conflict (p : Prog) (r k : Val) : Bool :=
 def Prog.withheld (p : Prog) (r : Val) : Bool :=
   p.isParam r && !(p.reassigned r).isEmpty
 
+def Prog.roots (p : Prog) : List Val :=
+  p.params ++ p.calls.map (·.2.dst)
+
+/-- The values that a `Phi` merges, which are its edges. The merge rules of
+`internal/fix` (merge.go) are for a root that a `Phi` takes. The port has none
+of them, so it leaves such a value as it is (`Prog.fixedRoot`). -/
+def Prog.phiEdgeVals (p : Prog) : List Val :=
+  p.entries.flatMap fun e => e.op.edges
+
+/-- The values that a `Phi` makes or merges. -/
+def Prog.phiVals (p : Prog) : List Val :=
+  p.entries.flatMap fun e =>
+    match e.op with
+    | .phi d _ es => d :: es.map (·.1)
+    | _ => []
+
+/-- A root that the fix is offered for: a parameter or the result of a call
+that the original reuses, which is not withheld, and no `Phi` merges. -/
 def Prog.fixedRoot (p : Prog) (r : Val) : Bool :=
-  p.reuses r && !p.withheld r
+  p.roots.contains r && p.reuses r && !p.withheld r && !p.phiEdgeVals.contains r
 
 /-- The roots of `r` that get a Session (`findRootsNeedingSession`, session.go:96). -/
 def Prog.sessionKeys (p : Prog) (r : Val) : List Val :=
   if p.fixedRoot r then (p.keys r).filter (p.conflict r) else []
-
-def Prog.roots (p : Prog) : List Val :=
-  p.params ++ p.calls.map (·.2.dst)
 
 def Prog.sessionVals (p : Prog) : List Val :=
   p.roots.flatMap p.sessionKeys
@@ -159,7 +174,7 @@ def Prog.fixEdits (p : Prog) : List Edit :=
   p.roots.flatMap p.rootEdits
 
 def Prog.bound (p : Prog) : Nat :=
-  (p.params ++ p.calls.flatMap fun u => [u.2.dst, u.2.recv]).sum + 1
+  (p.params ++ p.calls.flatMap (fun u => [u.2.dst, u.2.recv]) ++ p.phiVals).sum + 1
 
 def Prog.idBound (p : Prog) : Nat :=
   (p.calls.map (·.2.id)).sum + 1
