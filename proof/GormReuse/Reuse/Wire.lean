@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import GormReuse.Reuse.FixSame
+import GormReuse.Reuse.FixMerge
 
 /-!
 # The programs and verdicts as JSON
@@ -146,7 +147,9 @@ def Kind.name : Kind → String
   | .redundant => "redundant"
 
 def Report.toJson (r : Report) : Json :=
-  Json.mkObj [("kind", r.kind.name), ("id", r.id)]
+  match r.root with
+  | some v => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("root", v)]
+  | none => Json.mkObj [("kind", r.kind.name), ("id", r.id)]
 
 def Guards.ofJson (j : Json) : Guards :=
   { purity := !(optField j "noPurity").isSome, pollution := !(optField j "noPollution").isSome,
@@ -171,18 +174,45 @@ def Edit.toJson : Edit → Json
   | .sessionAfter id => Json.mkObj [("kind", "sessionAfter"), ("id", id)]
   | .sessionTop v => Json.mkObj [("kind", "sessionTop"), ("param", v)]
 
+/-- A report of the fixed program, with the root that a `reuse` names, and
+whether a `Phi` merges that root. `fix_removes` says nothing of a merged root. -/
+def Report.toFixJson (p : Prog) (r : Report) : Json :=
+  match r.root with
+  | some v => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("root", v),
+      ("merged", p.phiEdgeVals.contains v)]
+  | none => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("merged", false)]
+
 /-- The fix of a program: its edits, and what the analyzer reports for the
 program once they are made. `family` is whether the theorems about the fix are
-about the program (`Prog.family_sound`). `paths` is how many paths the program
-has, `readOnce` how many read each value once (`Prog.fix_same_sql` is about
-them), and `touched` how many of those run a call that the fix gave a
-`Session`, or reads one. -/
+about the program (`Prog.family_sound`). `flat` is whether it has no merge, which
+`Prog.fix_same_sql` needs. `paths` is how many paths the program has,
+`readOnce` how many read each value once (`Prog.fix_same_sql` is about them),
+and `touched` how many of those run a call that the fix gave a `Session`, or
+reads one. A program with a merge has none of these. `mergedIds` are the calls
+whose result a `Phi` merges, and `mergedParams` the parameters that one does:
+the fix of `internal/fix` is made for these too, and the port is not
+(`Prog.fixedRoot`). -/
 def Prog.fix (p : Prog) : Json :=
-  let paths := assignments p.iteIds
+  let paths := if p.flatB then assignments p.iteIds else []
   let once := paths.filter p.readsOnceB
-  Json.mkObj [("family", p.family), ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
-    ("verdict", Json.arr (p.fixedVerdict.map Report.toJson).toArray),
+  Json.mkObj [("family", p.family), ("flat", p.flatB),
+    ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
+    ("verdict", Json.arr (p.fixedVerdict.map (Report.toFixJson p)).toArray),
+    ("mergedIds", Json.arr ((p.calls.filter (p.phiEdgeVals.contains ·.2.dst)).map
+      fun u => Json.num u.2.id).toArray),
+    ("mergedParams", Json.arr ((p.params.zipIdx.filter (p.phiEdgeVals.contains ·.1)).map
+      fun u => Json.num u.2).toArray),
     ("paths", paths.length), ("readOnce", once.length),
     ("touched", (once.filter p.touched).length)]
+
+/-- Whether the entries of `p` are those of the programs of `FixMerge.lean`
+that the test names (`which`): the function, after one pass of the fix, and
+after two. -/
+def Prog.isMergeProg (p : Prog) (which : Nat) : Bool :=
+  let q := match which with
+    | 0 => mergeProg
+    | 1 => mergeProgFixed
+    | _ => mergeProgFixed2
+  p.params == q.params && p.entries == q.entries
 
 end GormReuse.Reuse

@@ -399,13 +399,30 @@ theorem Prog.rename_eq (hf : p.Family) {σ : Nat → Bool} (hro : p.ReadsOnce σ
     rw [Prog.not_session_recv hf hc hfx']
     simp
 
+/-- A program with no merge: every statement is a call. The theorem about the
+SQL of the fixed program is for these. -/
+def Prog.Flat (p : Prog) : Prop := ∀ e ∈ p.entries, ∃ c, e.op = .call c
+
+def Prog.flatB (p : Prog) : Bool :=
+  p.entries.all fun e => match e.op with
+    | .call _ => true
+    | _ => false
+
+theorem Prog.flatB_sound (h : p.flatB = true) : p.Flat := by
+  intro e he
+  have := List.all_eq_true.1 h e he
+  cases hop : e.op with
+  | call c => exact ⟨c, rfl⟩
+  | hand _ _ _ => simp [hop] at this
+  | phi _ _ _ => simp [hop] at this
+
 /-- What a path reads that it does not make is a parameter. -/
-theorem Prog.frontier_param (hf : p.Family) {σ : Nat → Bool} {z : Val}
+theorem Prog.frontier_param (hf : p.Family) (hflat : p.Flat) {σ : Nat → Bool} {z : Val}
     (hz : frontier (p.trace σ) z) : z ∈ p.params := by
   obtain ⟨hop, hnd⟩ := hz
   obtain ⟨e, he, hez⟩ := List.mem_filterMap.1 hop
   have hem := mem_trace.1 he
-  obtain ⟨c, hc⟩ := hf.calls e hem.1
+  obtain ⟨c, hc⟩ := hflat e hem.1
   have hrecv : c.recv = z := by
     rw [Entry.operand_call hc] at hez
     exact Option.some.inj hez
@@ -493,7 +510,7 @@ theorem Prog.fixEntry_call {e : Entry} {c : Call} (h : e.op = .call c) :
 /-- The original and the fixed run, side by side over a path that reads each
 value once. At each call they hold the same clauses, and the call builds the
 same query. -/
-theorem Prog.same_sql_aux (hf : p.Family) {σ : Nat → Bool} (hro : p.ReadsOnce σ) (init : State) :
+theorem Prog.same_sql_aux (hf : p.Family) (hflat : p.Flat) {σ : Nat → Bool} (hro : p.ReadsOnce σ) (init : State) :
     ∀ (B A : List Entry), p.trace σ = A ++ B →
       Sim p.bound p.readAs p.cloneOf (frontier B) (exec σ init A)
         (exec σ init (p.topSessions ++ A.flatMap p.fixEntry)) →
@@ -506,7 +523,7 @@ theorem Prog.same_sql_aux (hf : p.Family) {σ : Nat → Bool} (hro : p.ReadsOnce
     intro A hsplit S
     have het : e ∈ p.trace σ := by rw [hsplit]; simp
     have hem := mem_trace.1 het
-    obtain ⟨c, hop⟩ := hf.calls e hem.1
+    obtain ⟨c, hop⟩ := hflat e hem.1
     have hcm : (e, c) ∈ p.calls := Prog.mem_calls.2 ⟨hem.1, hop⟩
     obtain ⟨k, hk⟩ : ∃ k, c.body = .chainCall k true := by
       have hb := (hf.chain e hem.1 c hop).2
@@ -519,12 +536,7 @@ theorem Prog.same_sql_aux (hf : p.Family) {σ : Nat → Bool} (hro : p.ReadsOnce
     have hxF : frontier (e :: B) c.recv := by
       refine ⟨by rw [List.filterMap_cons_some hopd]; exact List.mem_cons_self .., fun hmem => ?_⟩
       obtain ⟨d, hd, hdd⟩ := List.mem_filterMap.1 hmem
-      have hv : c.recv ∈ p.params ∨ ∃ d ∈ p.entries, d.op.dst = some c.recv ∧ d.pos < e.pos := by
-        rcases Prog.recv_avail hf hcm with hp | ⟨d', hd', hdd', hlt⟩
-        · exact Or.inl hp
-        · exact Or.inr ⟨d'.1, (Prog.mem_calls.1 hd').1,
-            by simp [Op.dst, (Prog.mem_calls.1 hd').2, hdd'], hlt⟩
-      exact no_redef hf.wf hsplit hv d hd hdd
+      exact no_redef hf.wf hsplit (Prog.recv_avail hf hcm) d hd hdd
     have hyF : ¬ frontier (e :: B) c.dst := fun h =>
       h.2 (List.mem_filterMap.2 ⟨e, List.mem_cons_self .., hdst⟩)
     have hnd : (c.recv :: B.filterMap Entry.operand).Nodup := by
@@ -676,7 +688,7 @@ fixed program run from one state, whose parameters are `clone == 0` and have a
 Statement each. The call of the fixed program that stands for a call of the
 original builds the same query, in the same order. The `Session`s that the fix
 adds build none. -/
-theorem Prog.fix_same_sql {init : State} (hf : p.Family) (R : Run p init)
+theorem Prog.fix_same_sql {init : State} (hf : p.Family) (hflat : p.Flat) (R : Run p init)
     (hpar : ∀ x ∈ p.params, ∀ y ∈ p.params, x ≠ y →
       (init.heap.dbs (init.env x)).stmt ≠ (init.heap.dbs (init.env y)).stmt)
     {σ : Nat → Bool} (hro : p.ReadsOnce σ) :
@@ -686,15 +698,15 @@ theorem Prog.fix_same_sql {init : State} (hf : p.Family) (R : Run p init)
   have S0 : Sim p.bound (fun x => x) (fun _ => Clone.zero) (frontier (p.trace σ)) init init :=
     { valid := R.valid
       valid' := R.valid
-      lt := fun x hx => Prog.lt_bound_param (Prog.frontier_param hf hx)
+      lt := fun x hx => Prog.lt_bound_param (Prog.frontier_param hf hflat hx)
       name := fun x _ => Or.inl rfl
-      zero := fun x hx => R.zero x (Prog.frontier_param hf hx)
-      clone' := fun x hx => R.zero x (Prog.frontier_param hf hx)
+      zero := fun x hx => R.zero x (Prog.frontier_param hf hflat hx)
+      clone' := fun x hx => R.zero x (Prog.frontier_param hf hflat hx)
       clauses := fun _ _ => rfl
       apart := fun x y hx hy hxy =>
-        hpar x (Prog.frontier_param hf hx) y (Prog.frontier_param hf hy) hxy
+        hpar x (Prog.frontier_param hf hflat hx) y (Prog.frontier_param hf hflat hy) hxy
       apart' := fun x y hx hy hxy =>
-        hpar x (Prog.frontier_param hf hx) y (Prog.frontier_param hf hy) hxy }
+        hpar x (Prog.frontier_param hf hflat hx) y (Prog.frontier_param hf hflat hy) hxy }
   have hnd : (p.params.zipIdx.map Prod.fst).Nodup := by
     rw [map_fst_zipIdx']; exact hf.params_nodup
   obtain ⟨m', cl', S1, spec⟩ := Prog.sim_tops p σ S0 p.params.zipIdx hnd (fun _ _ _ => rfl)
@@ -702,7 +714,7 @@ theorem Prog.fix_same_sql {init : State} (hf : p.Family) (R : Run p init)
     refine Sim.congr S1 (fun _ hz => hz) (fun z hz => ?_) (fun z hz => ?_)
     · obtain ⟨h1, _⟩ := spec z hz
       have hp : z ∈ p.params.zipIdx.map Prod.fst := by
-        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hz
+        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hflat hz
       by_cases hs : p.sessionVals.contains z = true
       · rw [h1]
         simp only [hp, hs, and_self, ↓reduceIte, Prog.readAs]
@@ -711,7 +723,7 @@ theorem Prog.fix_same_sql {init : State} (hf : p.Family) (R : Run p init)
         simp only [Prog.readAs, hs', Bool.false_eq_true, ↓reduceIte, and_false]
     · obtain ⟨_, h2⟩ := spec z hz
       have hp : z ∈ p.params.zipIdx.map Prod.fst := by
-        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hz
+        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hflat hz
       by_cases hs : p.sessionVals.contains z = true
       · rw [h2]
         simp only [hp, hs, and_self, ↓reduceIte, Prog.cloneOf]
@@ -719,7 +731,7 @@ theorem Prog.fix_same_sql {init : State} (hf : p.Family) (R : Run p init)
         have hs' : p.sessionVals.contains z = false := by simpa using hs
         simp only [Prog.cloneOf, hs', Bool.false_eq_true, ↓reduceIte, and_false]
   have h0 : exec σ init [] = init := rfl
-  have := Prog.same_sql_aux hf hro init (p.trace σ) [] (by simp) (by rw [h0]; simpa using S2)
+  have := Prog.same_sql_aux hf hflat hro init (p.trace σ) [] (by simp) (by rw [h0]; simpa using S2)
   rw [h0] at this
   simpa using this.symm
 

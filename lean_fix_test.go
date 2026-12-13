@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,8 +29,12 @@ type textEdit struct {
 
 type analyzed struct {
 	reports map[int]map[string]bool
-	edits   []textEdit
+	// roots are the lines of the roots that the reuse reports of a line name.
+	roots map[int][]int
+	edits []textEdit
 }
+
+var rootAt = regexp.MustCompile(`root at [^,:)]*:(\d+)`)
 
 func writePackage(t *testing.T, source string) string {
 	t.Helper()
@@ -58,13 +63,17 @@ func analyze(t *testing.T, gopath string) analyzed {
 		}
 	}
 	fset := results[0].Pass.Fset
-	out := analyzed{reports: map[int]map[string]bool{}}
+	out := analyzed{reports: map[int]map[string]bool{}, roots: map[int][]int{}}
 	for _, d := range results[0].Diagnostics {
 		line := fset.Position(d.Pos).Line
 		if out.reports[line] == nil {
 			out.reports[line] = map[string]bool{}
 		}
 		out.reports[line][kindOf(d.Message)] = true
+		if m := rootAt.FindStringSubmatch(d.Message); m != nil {
+			root, _ := strconv.Atoi(m[1])
+			out.roots[line] = append(out.roots[line], root)
+		}
 		for _, f := range d.SuggestedFixes {
 			for _, e := range f.TextEdits {
 				out.edits = append(out.edits, textEdit{
@@ -147,6 +156,16 @@ func (e fixEdit) String() string {
 func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map[int]int, params []string) []string {
 	t.Helper()
 	var out []string
+	for _, e := range goFixEdits(t, line, edits, idAt, params) {
+		out = append(out, e.String())
+	}
+	slices.Sort(out)
+	return out
+}
+
+func goFixEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map[int]int, params []string) []fixEdit {
+	t.Helper()
+	var out []fixEdit
 	for _, e := range edits {
 		if e.end != e.offset {
 			t.Fatalf("the fix replaces text, and the model only inserts: %q", e.text)
@@ -154,14 +173,14 @@ func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map
 		l := line(e.offset)
 		switch {
 		case e.text == ".Session(&gorm.Session{})":
-			out = append(out, fixEdit{Kind: "sessionAfter", ID: idAt[l]}.String())
+			out = append(out, fixEdit{Kind: "sessionAfter", ID: idAt[l]})
 		case strings.HasSuffix(e.text, " = ") && !strings.Contains(e.text, "Session"):
-			out = append(out, fixEdit{Kind: "reassign", ID: idAt[l]}.String())
+			out = append(out, fixEdit{Kind: "reassign", ID: idAt[l]})
 		default:
 			found := false
 			for i, name := range params {
 				if strings.HasPrefix(e.text, name+" = "+name+".Session(&gorm.Session{})") {
-					out = append(out, fixEdit{Kind: "sessionTop", Param: i}.String())
+					out = append(out, fixEdit{Kind: "sessionTop", Param: i})
 					found = true
 				}
 			}
@@ -170,7 +189,6 @@ func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map
 			}
 		}
 	}
-	slices.Sort(out)
 	return out
 }
 
@@ -179,6 +197,12 @@ const defaultFixSeed uint64 = 1
 const defaultFixCount = 1500
 
 func TestLeanFix(t *testing.T) {
+	t.Run("no merge", leanFixFlat)
+	t.Run("merge after an if", leanFixMerge)
+	t.Run("a merged root needs a second pass", leanFixSecondPass)
+}
+
+func leanFixFlat(t *testing.T) {
 	seed, count := defaultFixSeed, defaultFixCount
 	if v := os.Getenv("LEAN_REUSE_SEED"); v != "" {
 		seed, _ = strconv.ParseUint(v, 10, 64)

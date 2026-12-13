@@ -132,9 +132,6 @@ control "a source reaches a target on another arm" internal/ssa/pollution/tracke
 # The Lean side. Verdict.lean is pinned by the counterexamples of Guards.lean
 # and by the proofs of Origin.lean, so a bug that still builds is one in a rule
 # that no proof reads, and the differential test is what finds it.
-control --lean "the Lean model does not follow a chained call to a merge" proof/GormReuse/Reuse/Verdict.lean \
-    's/\| \.call c => x\.assigns root n c\.dst/| .call c => false/' \
-    $reuse_verdict
 control --lean "the Lean model takes NewDB for sharing" proof/GormReuse/Reuse/Verdict.lean \
     's/\n\s+\|\| l\.newDB == \.t//' \
     $reuse_verdict
@@ -187,6 +184,25 @@ control --lean "grmodel reads no discarded statement" proof/GormReuse/Reuse/Wire
     $fix_test
 control --lean "grmodel says no program is of the family" proof/GormReuse/Reuse/Wire.lean \
     's/\("family", p\.family\)/("family", false)/' \
+    $fix_test
+
+# The fix of a program that merges a variable after an if. The model makes
+# the fix for a root that no Phi merges, and the test holds the analyzer's fix
+# for a merged one to what the model says of the rest.
+control "a merged root is not followed" internal/fix/merge.go \
+    's/if phis := mergingPhis\(root\); len\(phis\) > 0 \{/if phis := mergingPhis(root); len(phis) > 1<<30 {/' \
+    $fix_test
+control "an edge with an unread chain is followed" internal/fix/merge.go \
+    's/(func \(g \*Generator\) mergeOnly\(v ssa\.Value\) bool \{\n\trefs := v\.Referrers\(\)\n\tif refs == nil \|\| len\(\*refs\) == 0 \{\n\t\treturn )false/$1true/' \
+    $fix_test
+control --lean "grmodel takes no root for a merged one" proof/GormReuse/Reuse/Wire.lean \
+    's/\("merged", p\.phiEdgeVals\.contains v\)/("merged", false)/' \
+    $fix_test
+control --lean "grmodel names no merged call" proof/GormReuse/Reuse/Wire.lean \
+    's/p\.calls\.filter \(p\.phiEdgeVals\.contains ·\.2\.dst\)/p.calls.filter (fun _ => false)/' \
+    $fix_test
+control --lean "grmodel holds the first pass to the function itself" proof/GormReuse/Reuse/Wire.lean \
+    's/\| 1 => mergeProgFixed\n/| 1 => mergeProg\n/' \
     $fix_test
 
 if [ "$failed" -ne 0 ]; then

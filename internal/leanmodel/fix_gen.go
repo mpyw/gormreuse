@@ -208,3 +208,63 @@ func DiscardedIDs(p *Prog) map[int]bool {
 	walk(p.Body)
 	return out
 }
+
+// GenerateFixMerge makes programs of the suggested fix that merge a variable
+// after an if. The fix is made for each (see generator.fixCall for the rules
+// that keep a chain that it reassigns off a merge).
+func GenerateFixMerge(seed uint64, n int) []*Prog {
+	return Generate(seed, n, Options{Fix: true, Hands: -1})
+}
+
+func edge(val int, arms ...Step) Edge { return Edge{Val: val, Path: arms} }
+
+// MergePasses is the three programs of merge_fix_needs_second_pass
+// (proof/GormReuse/Reuse/FixMerge.lean): the function whose first pass of the
+// fix leaves a report, as the fix leaves it after the first pass, and after the
+// second. Each is written as the generator writes a program, so a statement is
+// a call or an if, and a Session is a call of its own.
+func MergePasses() [3]*Prog {
+	phi := func(first, second int) []Phi {
+		return []Phi{{Dst: 7, Var: "v1", Edges: []Edge{
+			edge(first, Step{10, true}, Step{11, true}),
+			edge(second, Step{10, true}, Step{11, false}),
+			edge(second, Step{10, false}),
+		}}}
+	}
+	session := &Lit{NewDB: "f", Initialized: "f", Context: "f", PrepareStmt: "f", SkipHooks: "f"}
+	group := func(id, dst, recv int, recvVar, dstVar string, declare bool) Node {
+		return Node{Call: &Call{ID: id, Dst: dst, Recv: recv, Name: "Group", RecvVar: recvVar, DstVar: dstVar, Declare: declare}}
+	}
+	call := func(id, dst, recv int, name, recvVar, dstVar string) Node {
+		return Node{Call: &Call{ID: id, Dst: dst, Recv: recv, Name: name, RecvVar: recvVar, DstVar: dstVar, Declare: dstVar != ""}}
+	}
+	tail := []Node{
+		call(6, 8, 7, "Take", "v1", ""),
+		call(7, 9, 7, "Joins", "v1", "v5"), {Blank: "v5"},
+	}
+	build := func(name string, head []Node, innerThen []Node, joinsRecv int, edges []Phi) *Prog {
+		inner := &If{ID: 11, HasElse: true, Then: innerThen,
+			Else: []Node{call(4, 5, 3, "Joins", "v2", "v3"), {Blank: "v3"}}}
+		outer := &If{ID: 10, HasElse: true,
+			Then: []Node{call(2, 3, joinsRecv, "Joins", "v1", "v2"), {If: inner}},
+			Else: []Node{call(5, 6, 1, "Where", "db2", "v4"), {Blank: "v4"}},
+			Phis: edges}
+		body := append(append(append([]Node{}, head...), Node{If: outer}), tail...)
+		return &Prog{Name: name, Body: body}
+	}
+	first := build("MergePass0",
+		[]Node{group(1, 2, 0, "db", "v1", true)},
+		[]Node{group(3, 4, 3, "v2", "v1", false)}, 2, phi(4, 2))
+	second := build("MergePass1",
+		[]Node{group(1, 2, 0, "db", "v1", true)},
+		[]Node{group(3, 4, 3, "v2", "v6", true),
+			{Call: &Call{ID: 8, Dst: 10, Recv: 4, Name: "Session", Lit: session, RecvVar: "v6", DstVar: "v1"}}},
+		2, phi(10, 2))
+	third := build("MergePass2",
+		[]Node{group(1, 2, 0, "db", "v0", true),
+			{Call: &Call{ID: 9, Dst: 11, Recv: 2, Name: "Session", Lit: session, RecvVar: "v0", DstVar: "v1", Declare: true}}},
+		[]Node{group(3, 4, 3, "v2", "v6", true),
+			{Call: &Call{ID: 8, Dst: 10, Recv: 4, Name: "Session", Lit: session, RecvVar: "v6", DstVar: "v1"}}},
+		11, phi(10, 11))
+	return [3]*Prog{first, second, third}
+}
