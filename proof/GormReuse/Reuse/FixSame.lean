@@ -3,10 +3,12 @@ import GormReuse.Reuse.FixRemoves
 /-!
 # The fixed program builds the same SQL
 
-`Prog.fix_same_sql` says that on a path that reads each value at most once, the
-fixed program builds the same queries as the original, in the same order. A
-path that reads a value twice reuses it, and the fix is made to change what
-that path builds.
+What the fixed program builds, run beside the original. The theorem is
+`Prog.fix_same_sql` (FixMergeSame.lean): on a path that reads each value at
+most once, the fixed program builds the same queries as the original, in the
+same order. A path that reads a value twice reuses it, and the fix is made to
+change what that path builds. This file has the simulation that it runs on
+(`Sim`), and what a `Session` does to a register.
 -/
 
 namespace GormReuse.Reuse
@@ -303,38 +305,6 @@ theorem sqls_nil (σ : Nat → Bool) (l : List Entry) (h : ∀ e ∈ l, ∀ s, e
   | nil => rfl
   | cons e l ih => simp [sqls, h e (by simp), ih (fun x hx => h x (by simp [hx]))]
 
-def frontier (B : List Entry) (z : Val) : Prop :=
-  z ∈ B.filterMap Entry.operand ∧ z ∉ B.filterMap (fun e => e.op.dst)
-
-theorem nodup_filterMap_inj {α β : Type} (f : α → Option β) (l : List α)
-    (hn : (l.filterMap f).Nodup) {a b : α} (ha : a ∈ l) (hb : b ∈ l) {v : β}
-    (hfa : f a = some v) (hfb : f b = some v) : a = b := by
-  induction l with
-  | nil => simp at ha
-  | cons x l ih =>
-    simp only [List.mem_cons] at ha hb
-    cases hx : f x with
-    | none =>
-      have hn' : (l.filterMap f).Nodup := by simpa [List.filterMap_cons, hx] using hn
-      rcases ha with rfl | ha <;> rcases hb with rfl | hb
-      · simp [hx] at hfa
-      · simp [hx] at hfa
-      · simp [hx] at hfb
-      · exact ih hn' ha hb
-    | some w =>
-      have hn2 : (w :: l.filterMap f).Nodup := by simpa [List.filterMap_cons, hx] using hn
-      have hw : w ∉ l.filterMap f := (List.nodup_cons.1 hn2).1
-      have hn' : (l.filterMap f).Nodup := (List.nodup_cons.1 hn2).2
-      have mem : ∀ c ∈ l, f c = some v → v ∈ l.filterMap f :=
-        fun c hc h => List.mem_filterMap.2 ⟨c, hc, h⟩
-      rcases ha with rfl | ha <;> rcases hb with rfl | hb
-      · rfl
-      · have : w = v := Option.some.inj (hx.symm.trans hfa)
-        exact absurd (this ▸ mem b hb hfb) hw
-      · have : w = v := Option.some.inj (hx.symm.trans hfb)
-        exact absurd (this ▸ mem a ha hfa) hw
-      · exact ih hn' ha hb
-
 variable {p : Prog}
 
 def Prog.readAs (p : Prog) (x : Val) : Val :=
@@ -342,15 +312,6 @@ def Prog.readAs (p : Prog) (x : Val) : Val :=
 
 def Prog.cloneOf (p : Prog) (x : Val) : Clone :=
   if p.sessionVals.contains x then .two else .zero
-
-def Prog.ReadsOnce (p : Prog) (σ : Nat → Bool) : Prop :=
-  ((p.trace σ).filterMap Entry.operand).Nodup
-
-def Prog.readsOnceB (p : Prog) (σ : Nat → Bool) : Bool :=
-  decide ((p.trace σ).filterMap Entry.operand).Nodup
-
-theorem Prog.readsOnceB_sound {σ : Nat → Bool} (h : p.readsOnceB σ = true) : p.ReadsOnce σ :=
-  (of_decide_eq_true h : ((p.trace σ).filterMap Entry.operand).Nodup)
 
 def Prog.touched (p : Prog) (σ : Nat → Bool) : Bool :=
   (p.trace σ).any fun e =>
@@ -370,68 +331,6 @@ theorem Prog.not_session_recv (hf : p.Family) {o : Entry} {c : Call} (hc : (o, c
       exact absurd h1 (by decide)
     · obtain ⟨y, hy, hyd⟩ := List.mem_map.1 hm
       exact absurd hyd.symm (Prog.unread hf hy hc)
-
-/-- On a path that reads each value once, a call of the original reads in the
-fixed program the value that `nm` says. No reassignment of its value came
-before it on the path, since that is a read of the value too. -/
-theorem Prog.rename_eq (hf : p.Family) {σ : Nat → Bool} (hro : p.ReadsOnce σ) {e : Entry}
-    {c : Call} (hc : (e, c) ∈ p.calls) (he : e ∈ p.trace σ) :
-    p.rename (e, c) = p.readAs c.recv := by
-  unfold Prog.rename Prog.readAs
-  simp only
-  by_cases hfx : p.fixedRoot c.recv = true
-  · simp only [hfx, ↓reduceIte]
-    have hseg : p.segOf c.recv e.pos = c.recv := by
-      rcases Prog.segOf_spec hf.wf c.recv e.pos with ⟨h, _⟩ | ⟨y, hy, _, hlt, _⟩
-      · exact h
-      · exfalso
-        obtain ⟨ye, yc⟩ := y
-        obtain ⟨hye, hyop, hyr, hyre⟩ := (Prog.mem_reassigned (p := p)).1 hy
-        have hpath := hf.discard_top ye hye yc hyop hyre
-        have hyt : ye ∈ p.trace σ := mem_trace.2 ⟨hye, by simp [hpath, Consistent]⟩
-        have h1 : ye = e := nodup_filterMap_inj Entry.operand _ hro hyt he
-          (by rw [Entry.operand_call hyop, hyr]) (Entry.operand_call (Prog.mem_calls.1 hc).2)
-        subst h1
-        exact Nat.lt_irrefl _ hlt
-    rw [hseg]
-  · have hfx' : p.fixedRoot c.recv = false := by simpa using hfx
-    simp only [hfx', Bool.false_eq_true, ↓reduceIte]
-    rw [Prog.not_session_recv hf hc hfx']
-    simp
-
-/-- A program with no merge: every statement is a call. The theorem about the
-SQL of the fixed program is for these. -/
-def Prog.Flat (p : Prog) : Prop := ∀ e ∈ p.entries, ∃ c, e.op = .call c
-
-def Prog.flatB (p : Prog) : Bool :=
-  p.entries.all fun e => match e.op with
-    | .call _ => true
-    | _ => false
-
-theorem Prog.flatB_sound (h : p.flatB = true) : p.Flat := by
-  intro e he
-  have := List.all_eq_true.1 h e he
-  cases hop : e.op with
-  | call c => exact ⟨c, rfl⟩
-  | hand _ _ _ => simp [hop] at this
-  | phi _ _ _ => simp [hop] at this
-
-/-- What a path reads that it does not make is a parameter. -/
-theorem Prog.frontier_param (hf : p.Family) (hflat : p.Flat) {σ : Nat → Bool} {z : Val}
-    (hz : frontier (p.trace σ) z) : z ∈ p.params := by
-  obtain ⟨hop, hnd⟩ := hz
-  obtain ⟨e, he, hez⟩ := List.mem_filterMap.1 hop
-  have hem := mem_trace.1 he
-  obtain ⟨c, hc⟩ := hflat e hem.1
-  have hrecv : c.recv = z := by
-    rw [Entry.operand_call hc] at hez
-    exact Option.some.inj hez
-  rcases hf.wf.2.2.2.1 e hem.1 (c.recv, e.path) (by simp [Entry.reads_call hc]) with
-    hp | ⟨d, hd, hdd, _, hpre⟩
-  · exact hrecv ▸ hp
-  · exfalso
-    have hdt : d ∈ p.trace σ := mem_trace.2 ⟨hd, consistent_prefix hpre hem.2⟩
-    exact hnd (List.mem_filterMap.2 ⟨d, hdt, by rw [hdd, hrecv]⟩)
 
 theorem map_fst_zipIdx' : ∀ (l : List Nat) (n : Nat), (l.zipIdx n).map Prod.fst = l
   | [], _ => rfl
@@ -507,126 +406,6 @@ theorem Prog.fixEntry_call {e : Entry} {c : Call} (h : e.op = .call c) :
     p.fixEntry e = p.fixCall e c :: (if p.sessionVals.contains c.dst then [p.fixAfter e c] else []) := by
   simp [Prog.fixEntry, h]
 
-/-- The original and the fixed run, side by side over a path that reads each
-value once. At each call they hold the same clauses, and the call builds the
-same query. -/
-theorem Prog.same_sql_aux (hf : p.Family) (hflat : p.Flat) {σ : Nat → Bool} (hro : p.ReadsOnce σ) (init : State) :
-    ∀ (B A : List Entry), p.trace σ = A ++ B →
-      Sim p.bound p.readAs p.cloneOf (frontier B) (exec σ init A)
-        (exec σ init (p.topSessions ++ A.flatMap p.fixEntry)) →
-      sqls σ (exec σ init A) B
-        = sqls σ (exec σ init (p.topSessions ++ A.flatMap p.fixEntry)) (B.flatMap p.fixEntry) := by
-  intro B
-  induction B with
-  | nil => intro A _ _; rfl
-  | cons e B ih =>
-    intro A hsplit S
-    have het : e ∈ p.trace σ := by rw [hsplit]; simp
-    have hem := mem_trace.1 het
-    obtain ⟨c, hop⟩ := hflat e hem.1
-    have hcm : (e, c) ∈ p.calls := Prog.mem_calls.2 ⟨hem.1, hop⟩
-    obtain ⟨k, hk⟩ : ∃ k, c.body = .chainCall k true := by
-      have hb := (hf.chain e hem.1 c hop).2
-      cases hcb : c.body <;> simp [Body.isChain, hcb] at hb
-      rename_i k ret
-      cases ret <;> simp at hb
-      exact ⟨k, rfl⟩
-    have hdst : e.op.dst = some c.dst := by simp [hop, Op.dst]
-    have hopd : e.operand = some c.recv := Entry.operand_call hop
-    have hxF : frontier (e :: B) c.recv := by
-      refine ⟨by rw [List.filterMap_cons_some hopd]; exact List.mem_cons_self .., fun hmem => ?_⟩
-      obtain ⟨d, hd, hdd⟩ := List.mem_filterMap.1 hmem
-      exact no_redef hf.wf hsplit (Prog.recv_avail hf hcm) d hd hdd
-    have hyF : ¬ frontier (e :: B) c.dst := fun h =>
-      h.2 (List.mem_filterMap.2 ⟨e, List.mem_cons_self .., hdst⟩)
-    have hnd : (c.recv :: B.filterMap Entry.operand).Nodup := by
-      have h1 : (p.trace σ).filterMap Entry.operand
-          = A.filterMap Entry.operand ++ c.recv :: B.filterMap Entry.operand := by
-        rw [hsplit, List.filterMap_append, List.filterMap_cons_some hopd]
-      have := hro
-      unfold Prog.ReadsOnce at this
-      rw [h1] at this
-      exact (List.nodup_append.1 this).2.1
-    have hcl : p.cloneOf c.recv ≠ .one := by
-      unfold Prog.cloneOf; split <;> decide
-    obtain ⟨S1, hsql⟩ := Sim.call S k hxF hyF (Prog.lt_bound_dst hcm) hcl
-    have hren : p.rename (e, c) = p.readAs c.recv := Prog.rename_eq hf hro hcm het
-    have hE : e.op.exec σ (exec σ init A) = Step.exec (exec σ init A) ⟨c.dst, c.recv, .chainCall k true⟩ := by
-      rw [hop]; simp [Op.exec, hk]
-    have hE' : (p.fixCall e c).op.exec σ (exec σ init (p.topSessions ++ A.flatMap p.fixEntry))
-        = Step.exec (exec σ init (p.topSessions ++ A.flatMap p.fixEntry))
-            ⟨c.dst, p.readAs c.recv, .chainCall k true⟩ := by
-      simp [Prog.fixCall, Op.exec, hren, hk]
-    have horig : exec σ init (A ++ [e]) = Step.exec (exec σ init A) ⟨c.dst, c.recv, .chainCall k true⟩ := by
-      rw [exec_append]; simp only [exec, List.foldl_cons, List.foldl_nil]; exact hE
-    have hfixed : exec σ init (p.topSessions ++ (A ++ [e]).flatMap p.fixEntry)
-        = exec σ (exec σ init (p.topSessions ++ A.flatMap p.fixEntry)) (p.fixEntry e) := by
-      rw [List.flatMap_append, ← List.append_assoc, exec_append]
-      simp
-    generalize exec σ init A = s at *
-    generalize hS' : exec σ init (p.topSessions ++ A.flatMap p.fixEntry) = s' at *
-    have hG : ∀ z, frontier B z → z = c.dst ∨ (frontier (e :: B) z ∧ z ≠ c.recv) := by
-      intro z ⟨hz1, hz2⟩
-      by_cases hzy : z = c.dst
-      · exact Or.inl hzy
-      · refine Or.inr ⟨⟨?_, ?_⟩, ?_⟩
-        · rw [List.filterMap_cons_some hopd]; exact List.mem_cons_of_mem _ hz1
-        · rw [List.filterMap_cons_some (f := fun e : Entry => e.op.dst) (a := e) hdst]
-          simp only [List.mem_cons, not_or]
-          exact ⟨hzy, hz2⟩
-        · intro hzx
-          exact (List.nodup_cons.1 hnd).1 (hzx ▸ hz1)
-    have tail : ∃ s2, exec σ (Step.exec s' ⟨c.dst, p.readAs c.recv, .chainCall k true⟩)
-          (if p.sessionVals.contains c.dst then [p.fixAfter e c] else []) = s2
-        ∧ Sim p.bound p.readAs p.cloneOf (frontier B)
-          (Step.exec s ⟨c.dst, c.recv, .chainCall k true⟩) s2 := by
-      refine ⟨_, rfl, ?_⟩
-      by_cases hsess : p.sessionVals.contains c.dst = true
-      · simp only [hsess, ↓reduceIte]
-        have S2 := Sim.copy S1 (y := c.dst) (fun _ => by simp [upd])
-        refine Sim.congr S2 hG (fun z hz => ?_) (fun z hz => ?_)
-        · by_cases hzy : z = c.dst
-          · subst hzy; simp only [Prog.readAs, hsess, upd, ↓reduceIte]
-          · simp only [upd, hzy, ↓reduceIte]
-        · by_cases hzy : z = c.dst
-          · subst hzy; simp only [Prog.cloneOf, hsess, upd, ↓reduceIte]
-          · simp only [upd, hzy, ↓reduceIte]
-      · have hsess' : p.sessionVals.contains c.dst = false := by simpa using hsess
-        simp only [hsess', Bool.false_eq_true, ↓reduceIte]
-        refine Sim.congr S1 hG (fun z hz => ?_) (fun z hz => ?_)
-        · by_cases hzy : z = c.dst
-          · subst hzy; simp only [Prog.readAs, hsess', upd, ↓reduceIte, Bool.false_eq_true]
-          · simp only [upd, hzy, ↓reduceIte]
-        · by_cases hzy : z = c.dst
-          · subst hzy; simp only [Prog.cloneOf, hsess', upd, ↓reduceIte, Bool.false_eq_true]
-          · simp only [upd, hzy, ↓reduceIte]
-    obtain ⟨s2, hs2, S2⟩ := tail
-    have hfin : exec σ init (p.topSessions ++ (A ++ [e]).flatMap p.fixEntry) = s2 := by
-      rw [hfixed, Prog.fixEntry_call hop, exec_cons, hE', hs2]
-    have IH := ih (A ++ [e]) (by rw [hsplit]; simp) (by rw [horig, hfin]; exact S2)
-    rw [horig, hfin] at IH
-    have hsqlL : e.op.sql s
-        = [(chain s.heap (s.env c.recv) k).1.clausesOf (chain s.heap (s.env c.recv) k).2] := by
-      simp [Op.sql, hop, hk]
-    have hsqlR : (p.fixCall e c).op.sql s'
-        = [(chain s'.heap (s'.env (p.readAs c.recv)) k).1.clausesOf
-            (chain s'.heap (s'.env (p.readAs c.recv)) k).2] := by
-      simp [Prog.fixCall, Op.sql, hren, hk]
-    have htail : sqls σ (Step.exec s' ⟨c.dst, p.readAs c.recv, .chainCall k true⟩)
-        (if p.sessionVals.contains c.dst then [p.fixAfter e c] else []) = [] := by
-      apply sqls_nil
-      intro e' he' t
-      split at he'
-      · simp only [List.mem_singleton] at he'
-        subst he'
-        simp [Prog.fixAfter, Op.sql, Prog.sessionCall]
-      · simp at he'
-    rw [List.flatMap_cons, Prog.fixEntry_call hop, List.cons_append]
-    simp only [sqls]
-    rw [hE, hE', hsqlL, hsqlR, sqls_append, htail, hs2, hsql]
-    simp only [List.nil_append, List.cons_append]
-    rw [IH]
-
 theorem Prog.fixEntry_path {e e' : Entry} (h : e' ∈ p.fixEntry e) : e'.path = e.path := by
   unfold Prog.fixEntry at h
   split at h
@@ -681,58 +460,5 @@ theorem Prog.topSessions_sql : ∀ e ∈ p.topSessions, ∀ s, e.op.sql s = [] :
     subst h
     simp [Prog.fixTop, Op.sql, Prog.sessionCall]
   · cases h
-
-/-- **The fixed program builds the same SQL as the original on a path that
-does not reuse.** The path reads each value at most once. The original and the
-fixed program run from one state, whose parameters are `clone == 0` and have a
-Statement each. The call of the fixed program that stands for a call of the
-original builds the same query, in the same order. The `Session`s that the fix
-adds build none. -/
-theorem Prog.fix_same_sql {init : State} (hf : p.Family) (hflat : p.Flat) (R : Run p init)
-    (hpar : ∀ x ∈ p.params, ∀ y ∈ p.params, x ≠ y →
-      (init.heap.dbs (init.env x)).stmt ≠ (init.heap.dbs (init.env y)).stmt)
-    {σ : Nat → Bool} (hro : p.ReadsOnce σ) :
-    sqls σ init (p.fixedEntries.filter fun e => Consistent σ e.path) = sqls σ init (p.trace σ) := by
-  rw [Prog.fixedTrace, sqls_append, sqls_nil σ p.topSessions Prog.topSessions_sql init,
-    List.nil_append]
-  have S0 : Sim p.bound (fun x => x) (fun _ => Clone.zero) (frontier (p.trace σ)) init init :=
-    { valid := R.valid
-      valid' := R.valid
-      lt := fun x hx => Prog.lt_bound_param (Prog.frontier_param hf hflat hx)
-      name := fun x _ => Or.inl rfl
-      zero := fun x hx => R.zero x (Prog.frontier_param hf hflat hx)
-      clone' := fun x hx => R.zero x (Prog.frontier_param hf hflat hx)
-      clauses := fun _ _ => rfl
-      apart := fun x y hx hy hxy =>
-        hpar x (Prog.frontier_param hf hflat hx) y (Prog.frontier_param hf hflat hy) hxy
-      apart' := fun x y hx hy hxy =>
-        hpar x (Prog.frontier_param hf hflat hx) y (Prog.frontier_param hf hflat hy) hxy }
-  have hnd : (p.params.zipIdx.map Prod.fst).Nodup := by
-    rw [map_fst_zipIdx']; exact hf.params_nodup
-  obtain ⟨m', cl', S1, spec⟩ := Prog.sim_tops p σ S0 p.params.zipIdx hnd (fun _ _ _ => rfl)
-  have S2 : Sim p.bound p.readAs p.cloneOf (frontier (p.trace σ)) init (exec σ init p.topSessions) := by
-    refine Sim.congr S1 (fun _ hz => hz) (fun z hz => ?_) (fun z hz => ?_)
-    · obtain ⟨h1, _⟩ := spec z hz
-      have hp : z ∈ p.params.zipIdx.map Prod.fst := by
-        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hflat hz
-      by_cases hs : p.sessionVals.contains z = true
-      · rw [h1]
-        simp only [hp, hs, and_self, ↓reduceIte, Prog.readAs]
-      · rw [h1]
-        have hs' : p.sessionVals.contains z = false := by simpa using hs
-        simp only [Prog.readAs, hs', Bool.false_eq_true, ↓reduceIte, and_false]
-    · obtain ⟨_, h2⟩ := spec z hz
-      have hp : z ∈ p.params.zipIdx.map Prod.fst := by
-        rw [map_fst_zipIdx']; exact Prog.frontier_param hf hflat hz
-      by_cases hs : p.sessionVals.contains z = true
-      · rw [h2]
-        simp only [hp, hs, and_self, ↓reduceIte, Prog.cloneOf]
-      · rw [h2]
-        have hs' : p.sessionVals.contains z = false := by simpa using hs
-        simp only [Prog.cloneOf, hs', Bool.false_eq_true, ↓reduceIte, and_false]
-  have h0 : exec σ init [] = init := rfl
-  have := Prog.same_sql_aux hf hflat hro init (p.trace σ) [] (by simp) (by rw [h0]; simpa using S2)
-  rw [h0] at this
-  simpa using this.symm
 
 end GormReuse.Reuse
