@@ -13,32 +13,32 @@ import (
 	"github.com/mpyw/gormreuse/internal/goldentest"
 )
 
-// wantComment matches the analysistest `// want ...` directives of fixed
-// source. The re-lint pass keeps only their fact expectations (see
-// wantFacts), so it asserts on real diagnostics, not the originals.
-var wantComment = regexp.MustCompile(`(?m)[ \t]*// want .*$`)
+// convergenceWantComment matches the analysistest `// want ...` directives of
+// fixed source. The re-lint pass keeps only their fact expectations (see
+// convergenceWantFacts), so it asserts on real diagnostics, not the originals.
+var convergenceWantComment = regexp.MustCompile(`(?m)[ \t]*// want .*$`)
 
-// wantFact matches one fact expectation of a want directive, such as
-// Name:`gormreuse finisher-only\[0\]`. A fixed exported function still
-// exports its fact (#347).
-var wantFact = regexp.MustCompile("\\w+:(`[^`]*`|\"[^\"]*\")")
+// convergenceWantFact matches one fact expectation of a want directive, such as
+// Name:`gormreuse finisher-only\[0\]`. A fixed exported function still exports
+// its fact (#347).
+var convergenceWantFact = regexp.MustCompile("\\w+:(`[^`]*`|\"[^\"]*\")")
 
-// wantFacts reduces a want directive to its fact expectations, or drops it
-// when it has none.
-func wantFacts(directive []byte) []byte {
-	facts := wantFact.FindAll(directive, -1)
+// convergenceWantFacts reduces a want directive to its fact expectations, or
+// drops it when it has none.
+func convergenceWantFacts(directive []byte) []byte {
+	facts := convergenceWantFact.FindAll(directive, -1)
 	if len(facts) == 0 {
 		return nil
 	}
 	return append([]byte(" // want "), bytes.Join(facts, []byte(" "))...)
 }
 
-// convergeGormreuseFixtures are the fixtures of testdata/src/gormreuse whose
+// convergenceGormreuseFixtures are the fixtures of testdata/src/gormreuse whose
 // fixes must also resolve every diagnostic in one pass. TestFixesConverge
 // re-lints their committed .golden, which TestGoldenFiles keeps equal to the
 // current fixes, so the fixture is not copied into testdata/src/converge
 // (#264).
-var convergeGormreuseFixtures = []string{"fix_paths.go", "fix_isolate_arg.go", "fix_later_loop_merge.go", "fix_closure_param.go"}
+var convergenceGormreuseFixtures = []string{"fix_paths.go", "fix_isolate_arg.go", "fix_later_loop_merge.go", "fix_closure_param.go"}
 
 // TestFixesConverge is the convergence harness for #71: it applies ONE pass of
 // the suggested fixes to every fixture in testdata/src/converge, then RE-LINTS
@@ -46,7 +46,7 @@ var convergeGormreuseFixtures = []string{"fix_paths.go", "fix_isolate_arg.go", "
 // so a fix that needs a second -fix pass fails it (#202). This is the check
 // RunWithSuggestedFixes never does (it only diffs one pass against a golden),
 // which is why wrong/non-convergent fixes could hide in CI. The
-// convergeGormreuseFixtures are re-linted with them.
+// convergenceGormreuseFixtures are re-linted with them.
 //
 // So that it cannot pass vacuously (#203), it also requires at least one
 // fixture, requires each fixture's fixes to change it, and requires the fixed
@@ -89,7 +89,7 @@ func TestFixesConverge(t *testing.T) {
 			t.Errorf("the suggested fixes did not change %s; every converge fixture must need a fix", name)
 		}
 		fixed = bytes.Replace(fixed, []byte(pkgClause), []byte("package converge"), 1)
-		fixed = wantComment.ReplaceAllFunc(fixed, wantFacts)
+		fixed = convergenceWantComment.ReplaceAllFunc(fixed, convergenceWantFacts)
 		if err := os.WriteFile(filepath.Join(pkgDir, name), fixed, 0o644); err != nil {
 			t.Fatalf("write fixed: %v", err)
 		}
@@ -102,7 +102,7 @@ func TestFixesConverge(t *testing.T) {
 		}
 		writeFixed(name, original, fixed, "package converge")
 	}
-	for _, name := range convergeGormreuseFixtures {
+	for _, name := range convergenceGormreuseFixtures {
 		src := filepath.Join(testdata, "src", "gormreuse", name)
 		original, err := os.ReadFile(src)
 		if err != nil {

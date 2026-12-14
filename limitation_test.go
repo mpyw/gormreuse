@@ -159,7 +159,7 @@ func limitationTableRows(t *testing.T, path, section, kind string) (rows []strin
 		}
 		for _, line := range lines[1:end] {
 			if strings.HasPrefix(line, "<tr>") && !strings.Contains(line, "<th>") {
-				addRow(line, rowFixtureComment(line))
+				addRow(line, limitationRowFixtureNames(line))
 			}
 		}
 	} else {
@@ -181,7 +181,7 @@ func limitationTableRows(t *testing.T, path, section, kind string) (rows []strin
 				}
 				addRow(line, strings.Join(names, ", "))
 			default:
-				addRow(line, rowFixtureComment(line))
+				addRow(line, limitationRowFixtureNames(line))
 			}
 		}
 	}
@@ -191,9 +191,9 @@ func limitationTableRows(t *testing.T, path, section, kind string) (rows []strin
 	return rows, true
 }
 
-// rowFixtureComment returns the names in the <!-- fixtures: a, b --> comment
-// of a table row, or "" when it has none.
-func rowFixtureComment(row string) string {
+// limitationRowFixtureNames returns the names in the <!-- fixtures: a, b -->
+// comment of a table row, or "" when it has none.
+func limitationRowFixtureNames(row string) string {
 	m := limitationRowFixtures.FindStringSubmatch(row)
 	if m == nil {
 		return ""

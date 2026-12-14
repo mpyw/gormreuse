@@ -50,22 +50,22 @@ func TestDeterministicDiagnostics(t *testing.T) {
 		t.Fatal("the fixture has load errors")
 	}
 
-	want := analyzeOnce(t, pkgs)
+	want := analyzeForDeterminism(t, pkgs)
 	if !strings.Contains(want, "fix:") {
 		t.Fatalf("no suggested fixes; the fixture no longer exercises fix selection:\n%s", want)
 	}
 	for i := range determinismRuns {
-		if got := analyzeOnce(t, pkgs); got != want {
+		if got := analyzeForDeterminism(t, pkgs); got != want {
 			t.Fatalf("run %d differs from the first run\n--- first ---\n%s\n--- run %d ---\n%s", i+2, want, i+2, got)
 		}
 	}
 }
 
-// analyzeOnce runs the analyzer over pkgs and renders every diagnostic with its
-// suggested fixes in report order, using file:line:column positions. The -json
-// output lists diagnostics in report order, so it fails unless they are
-// reported by file, then offset (#273).
-func analyzeOnce(t *testing.T, pkgs []*packages.Package) string {
+// analyzeForDeterminism runs the analyzer over pkgs and renders every
+// diagnostic with its suggested fixes in report order, using file:line:column
+// positions. The -json output lists diagnostics in report order, so it fails
+// unless they are reported by file, then offset (#273).
+func analyzeForDeterminism(t *testing.T, pkgs []*packages.Package) string {
 	t.Helper()
 	graph, err := checker.Analyze([]*analysis.Analyzer{gormreuse.Analyzer}, pkgs, nil)
 	if err != nil {
