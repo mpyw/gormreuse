@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// factsLib declares directives for factsUse, which is in another package.
-const factsLib = `package lib
+// factsE2ELib declares directives for factsE2EUse, which is in another package.
+const factsE2ELib = `package lib
 
 import "gorm.io/gorm"
 
@@ -36,8 +36,8 @@ func ApplyFilters(tx *gorm.DB) {
 }
 `
 
-// factsUse calls the functions of factsLib.
-const factsUse = `package use
+// factsE2EUse calls the functions of factsE2ELib.
+const factsE2EUse = `package use
 
 import (
 	"gorm.io/gorm"
@@ -100,8 +100,8 @@ func TestCrossPackageFactsE2E(t *testing.T) {
 		"go.mod":           "module example.com/repro\n\ngo 1.27.0\n\nrequire gorm.io/gorm v0.0.0\n\nreplace gorm.io/gorm => ./gormstub\n",
 		"gormstub/go.mod":  "module gorm.io/gorm\n\ngo 1.27.0\n",
 		"gormstub/gorm.go": string(stub),
-		"lib/lib.go":       factsLib,
-		"use/use.go":       factsUse,
+		"lib/lib.go":       factsE2ELib,
+		"use/use.go":       factsE2EUse,
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
 			t.Fatal(err)

@@ -2,21 +2,13 @@ package gormreuse_test
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"go/types"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
-	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 	"golang.org/x/tools/go/packages"
 
@@ -37,6 +29,8 @@ var goldenSkipped = map[string]string{
 // every package directory but those in goldenSkipped. A new fixture package
 // is checked without a change here. cgofile is left out when cgo is not
 // available (see cgoUnavailable).
+//
+//declscope:shared // each_fix_test.go checks the fixes of the same packages
 func goldenPackages(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(analysistest.TestData(), "src"))
@@ -179,18 +173,18 @@ func TestGoldenFilesCompile(t *testing.T) {
 
 // TestGoldenFilesE2E applies the suggested fixes to the E2E fixture package
 // e2e/internal/fixsql/before and checks that each of its files other than
-// doc.go has a counterpart in e2e/internal/fixsql/after (see
-// e2eGeneratedName) holding the result. The E2E tests run both packages against real GORM and
+// doc.go has a counterpart in e2e/internal/fixsql/after (see e2eGoldenFileName)
+// holding the result. The E2E tests run both packages against real GORM and
 // compare the SQL they emit, so they check the fixes gormreuse suggests now
-// (#199). A topic's cases go in a file of their own, so fixtures added
-// together do not conflict. Its name matches goldentest.UpdateCommand, which
-// rewrites the files like the other fixtures, and deletes a generated file
-// whose source is gone.
+// (#199). A topic's cases go in a file of their own, so fixtures added together
+// do not conflict. Its name matches goldentest.UpdateCommand, which rewrites
+// the files like the other fixtures, and deletes a generated file whose source
+// is gone.
 func TestGoldenFilesE2E(t *testing.T) {
 	t.Parallel()
 	beforeDir := filepath.Join("e2e", "internal", "fixsql", "before")
 	afterDir := filepath.Join("e2e", "internal", "fixsql", "after")
-	names, err := e2eFixtureNames(beforeDir)
+	names, err := e2eGoldenFiles(beforeDir)
 	if err != nil {
 		t.Fatalf("list fixtures: %v", err)
 	}
@@ -230,7 +224,7 @@ func TestGoldenFilesE2E(t *testing.T) {
 		}
 		header := "// Code generated from ../before/" + name + " by TestGoldenFilesE2E in the main module. DO NOT EDIT.\n\n"
 		want := append([]byte(header), bytes.Replace(fixed, []byte("package before"), []byte("package after"), 1)...)
-		afterPath := filepath.Join(afterDir, e2eGeneratedName(name))
+		afterPath := filepath.Join(afterDir, e2eGoldenFileName(name))
 		if goldentest.Updating() {
 			if err := os.WriteFile(afterPath, want, 0o644); err != nil {
 				t.Fatalf("write %s: %v", afterPath, err)
@@ -243,12 +237,12 @@ func TestGoldenFilesE2E(t *testing.T) {
 		}
 	}
 
-	generated, err := e2eFixtureNames(afterDir)
+	generated, err := e2eGoldenFiles(afterDir)
 	if err != nil {
 		t.Fatalf("list generated files: %v", err)
 	}
 	for _, name := range generated {
-		if slices.ContainsFunc(names, func(src string) bool { return e2eGeneratedName(src) == name }) {
+		if slices.ContainsFunc(names, func(src string) bool { return e2eGoldenFileName(src) == name }) {
 			continue
 		}
 		afterPath := filepath.Join(afterDir, name)
@@ -262,19 +256,19 @@ func TestGoldenFilesE2E(t *testing.T) {
 	}
 }
 
-// e2eGeneratedName is the name in fixsql/after of the file generated from
+// e2eGoldenFileName is the name in fixsql/after of the file generated from
 // the file name of fixsql/before: after.go for before.go, the same name for
 // any other.
-func e2eGeneratedName(name string) string {
+func e2eGoldenFileName(name string) string {
 	if name == "before.go" {
 		return "after.go"
 	}
 	return name
 }
 
-// e2eFixtureNames returns the base names of the .go files in dir other than
+// e2eGoldenFiles returns the base names of the .go files in dir other than
 // doc.go, which holds only the package comment.
-func e2eFixtureNames(dir string) ([]string, error) {
+func e2eGoldenFiles(dir string) ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		return nil, err
@@ -286,95 +280,6 @@ func e2eFixtureNames(dir string) ([]string, error) {
 		}
 	}
 	return names, nil
-}
-
-// TestEachFixCompiles applies the suggested fix of each diagnostic in the
-// goldenPackages and in converge on its own, and type-checks the package. An
-// editor applies one quick fix at a time, so a fix must not rely on an edit,
-// such as the gorm import, that only another diagnostic's fix carries (#200).
-// TestGoldenFilesCompile checks all fixes applied together. Each variant of a
-// package with test files is checked with its own files.
-func TestEachFixCompiles(t *testing.T) {
-	t.Parallel()
-	checked := 0
-	for _, pkg := range append(goldenPackages(t), "converge") {
-		results := analysistest.Run(goldentest.NoopT{}, analysistest.TestData(), gormreuse.Analyzer, pkg)
-		if len(results) == 0 {
-			t.Fatalf("%s: analysis loaded no package", pkg)
-		}
-		for _, result := range results {
-			if result.Err != nil {
-				t.Fatalf("%s: analysis failed: %v", pkg, result.Err)
-			}
-			checked += eachFixCheck(t, result.Pass, result.Diagnostics)
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no diagnostic in the fixtures has a fix")
-	}
-}
-
-// eachFixCheck type-checks pass's package once for each of diags that has a
-// fix, with only that fix applied, and returns how many it checked.
-func eachFixCheck(t *testing.T, pass *analysis.Pass, diags []analysis.Diagnostic) int {
-	t.Helper()
-	// A fix may add the gorm import to a package that reaches gorm only through
-	// another package (noimport), so the imports are searched transitively.
-	importable := map[string]*types.Package{}
-	var add func(pkgs []*types.Package)
-	add = func(pkgs []*types.Package) {
-		for _, pkg := range pkgs {
-			if importable[pkg.Path()] == nil {
-				importable[pkg.Path()] = pkg
-				add(pkg.Imports())
-			}
-		}
-	}
-	add(pass.Pkg.Imports())
-	importer := importerFunc(func(path string) (*types.Package, error) {
-		if pkg := importable[path]; pkg != nil {
-			return pkg, nil
-		}
-		return nil, fmt.Errorf("%s is not imported by the fixtures", path)
-	})
-
-	// The unchanged files are parsed once and shared by every check. go/types
-	// does not modify the syntax it checks, so the checks run in parallel.
-	fset := token.NewFileSet()
-	var unchanged []*ast.File
-	for _, f := range pass.Files {
-		parsed, err := parser.ParseFile(fset, pass.Fset.File(f.Pos()).Name(), nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		unchanged = append(unchanged, parsed)
-	}
-
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
-	checked := 0
-	for _, diag := range diags {
-		if len(diag.SuggestedFixes) == 0 {
-			continue
-		}
-		checked++
-		wg.Go(func() {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			at := pass.Fset.Position(diag.Pos)
-			files, err := eachFixApply(fset, pass.Fset, unchanged, diag.SuggestedFixes[0].TextEdits)
-			if err != nil {
-				t.Errorf("%s: the fix does not parse: %v", at, err)
-				return
-			}
-			conf := types.Config{Importer: importer, FakeImportC: true}
-			if _, err := conf.Check(pass.Pkg.Path(), fset, files, nil); err != nil {
-				t.Errorf("%s: this diagnostic's fix alone does not compile: %v", at, err)
-			}
-		})
-	}
-	wg.Wait()
-	return checked
 }
 
 // TestEveryDiagnosticCarriesFix requires every diagnostic in
@@ -419,56 +324,3 @@ func TestEveryDiagnosticCarriesFix(t *testing.T) {
 		}
 	}
 }
-
-// enclosingFuncName returns the name of the function declaration in files that
-// contains pos, or "" if none does.
-func enclosingFuncName(files []*ast.File, pos token.Pos) string {
-	for _, f := range files {
-		for _, decl := range f.Decls {
-			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Pos() <= pos && pos < fd.End() {
-				return fd.Name.Name
-			}
-		}
-	}
-	return ""
-}
-
-// eachFixApply returns the files of unchanged, parsed into fset, with edits
-// applied. editFset holds the edits' positions. A fix may edit a file other
-// than the diagnostic's, so each edit is applied to the file it targets.
-func eachFixApply(fset, editFset *token.FileSet, unchanged []*ast.File, edits []analysis.TextEdit) ([]*ast.File, error) {
-	edits = slices.Clone(edits)
-	slices.SortFunc(edits, func(a, b analysis.TextEdit) int { return cmp.Compare(b.Pos, a.Pos) })
-	fixedFiles := map[string][]byte{}
-	for _, e := range edits {
-		name := editFset.File(e.Pos).Name()
-		fixed, ok := fixedFiles[name]
-		if !ok {
-			var err error
-			if fixed, err = os.ReadFile(name); err != nil {
-				return nil, err
-			}
-		}
-		start, end := editFset.Position(e.Pos).Offset, editFset.Position(e.End).Offset
-		fixedFiles[name] = slices.Concat(fixed[:start], e.NewText, fixed[end:])
-	}
-
-	files := slices.Clone(unchanged)
-	for i, f := range files {
-		fixed, ok := fixedFiles[fset.File(f.Pos()).Name()]
-		if !ok {
-			continue
-		}
-		parsed, err := parser.ParseFile(fset, fset.File(f.Pos()).Name(), fixed, 0)
-		if err != nil {
-			return nil, err
-		}
-		files[i] = parsed
-	}
-	return files, nil
-}
-
-// importerFunc imports a package by calling the function.
-type importerFunc func(path string) (*types.Package, error)
-
-func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }

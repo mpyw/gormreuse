@@ -149,6 +149,9 @@ gormreuse/
 ├── analyzer_test.go             # analysistest runs over the testdata packages
 ├── analyzer_internal_test.go    # Generated-file decision (cgo output)
 ├── golden_test.go               # .golden/.diff fixtures: check, compile, regenerate
+├── each_fix_test.go             # TestEachFixCompiles: each fix compiles when applied alone
+├── cgo_test.go                  # cgoUnavailable: why the cgofile fixtures cannot load
+├── func_test.go                 # enclosingFuncName: the function declaration holding a position
 ├── convergence_test.go          # TestFixesConverge: one pass of fixes leaves no diagnostic
 ├── determinism_test.go          # TestDeterministicDiagnostics: same output on every run
 ├── limitation_test.go           # Known Limitations lists every [LIMITATION] fixture, here and in the README
@@ -3127,7 +3130,7 @@ The failure message of `TestGoldenFiles` prints the same command. Rendering a `.
 
 `TestFixesConverge` fails when the directory has no fixture, when a fixture's fixes change nothing, when the fixed output does not type-check, or when any diagnostic remains. So every fixture there must need a fix, and one pass of fixes must resolve all of it.
 
-A fixture of `testdata/src/gormreuse` whose fixes must also converge is listed in `convergeGormreuseFixtures` instead of being copied into `converge`. Today these are `fix_paths.go`, `fix_isolate_arg.go`, `fix_later_loop_merge.go` and `fix_closure_param.go`. `TestFixesConverge` re-lints its committed `.golden`, which `TestGoldenFiles` keeps equal to the current fixes.
+A fixture of `testdata/src/gormreuse` whose fixes must also converge is listed in `convergenceGormreuseFixtures` instead of being copied into `converge`. Today these are `fix_paths.go`, `fix_isolate_arg.go`, `fix_later_loop_merge.go` and `fix_closure_param.go`. `TestFixesConverge` re-lints its committed `.golden`, which `TestGoldenFiles` keeps equal to the current fixes.
 
 </details>
 
@@ -3177,7 +3180,7 @@ Limitations:
 
 <details><summary>The fixture packages</summary>
 
-`TestAnalyzer` checks the `// want` comments of every package directory under `testdata/src` but those in its `wantSkipped` list, which gives the reason for each. So a new fixture package is checked without a change to the tests. The table lists the tests that check more than that.
+`TestAnalyzer` checks the `// want` comments of every package directory under `testdata/src` but those in its `analyzerSkipped` list, which gives the reason for each. So a new fixture package is checked without a change to the tests. The table lists the tests that check more than that.
 
 | Directory under `testdata/src` | Test | Content |
 | --- | --- | --- |

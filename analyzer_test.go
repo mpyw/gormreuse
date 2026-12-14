@@ -2,10 +2,7 @@ package gormreuse_test
 
 import (
 	"fmt"
-	"go/ast"
-	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,9 +14,9 @@ import (
 	"github.com/mpyw/gormreuse/internal/goldentest"
 )
 
-// wantSkipped are the package directories of testdata/src whose `// want`
+// analyzerSkipped are the package directories of testdata/src whose `// want`
 // comments TestAnalyzer does not check, with the reason.
-var wantSkipped = map[string]string{
+var analyzerSkipped = map[string]string{
 	"gorm.io":          "the gorm stub",
 	"github.com":       "stubs of other modules",
 	"fakegorm":         "a dependency of the gormreuse fixtures, with no diagnostics of its own",
@@ -30,10 +27,10 @@ var wantSkipped = map[string]string{
 }
 
 // TestAnalyzer checks the `// want` comments of every package directory of
-// testdata/src but those in wantSkipped, so a new fixture package is checked
-// without a change here (#351). The tests of a package's other behaviour,
-// such as its suggested fixes, run it again. cgofile is skipped when cgo is
-// not available (see cgoUnavailable).
+// testdata/src but those in analyzerSkipped, so a new fixture package is
+// checked without a change here (#351). The tests of a package's other
+// behaviour, such as its suggested fixes, run it again. cgofile is skipped when
+// cgo is not available (see cgoUnavailable).
 func TestAnalyzer(t *testing.T) {
 	t.Parallel()
 	testdata := analysistest.TestData()
@@ -43,7 +40,7 @@ func TestAnalyzer(t *testing.T) {
 	}
 	var pkgs []string
 	for _, e := range entries {
-		if e.IsDir() && wantSkipped[e.Name()] == "" {
+		if e.IsDir() && analyzerSkipped[e.Name()] == "" {
 			pkgs = append(pkgs, e.Name())
 		}
 	}
@@ -185,7 +182,7 @@ func TestParamFixWithTestFiles(t *testing.T) {
 			}
 			got, want := text.String(), "tx = tx.Session(&gorm.Session{})"
 			switch {
-			case inParamTestsTenant(result.Pass.Files, diag.Pos):
+			case enclosingFuncName(result.Pass.Files, diag.Pos) == "paramTestsTenant":
 				if got != "" {
 					t.Errorf("%s: %s: fix inserts %q, want no fix", name, diag.Message, got)
 				}
@@ -203,19 +200,6 @@ func TestParamFixWithTestFiles(t *testing.T) {
 	}
 }
 
-// inParamTestsTenant reports whether pos is in the declaration of
-// paramTestsTenant, whose diagnostic has no fix (see TestParamFixWithTestFiles).
-func inParamTestsTenant(files []*ast.File, pos token.Pos) bool {
-	for _, f := range files {
-		for _, decl := range f.Decls {
-			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Name.Name == "paramTestsTenant" && fd.Pos() <= pos && pos < fd.End() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // TestLineDirective verifies that //line directives do not move ignore and
 // pure directives, the generated-file skip, or the line keys of ignores
 // (issues #151, #152, #153).
@@ -223,25 +207,6 @@ func TestLineDirective(t *testing.T) {
 	t.Parallel()
 	testdata := analysistest.TestData()
 	analysistest.RunWithSuggestedFixes(t, testdata, gormreuse.Analyzer, "linedirective")
-}
-
-// cgoUnavailable returns why the cgofile fixtures cannot be loaded, or "" when
-// cgo is enabled and its C compiler is on PATH.
-//
-//declscope:shared // golden_test.go's goldenPackages leaves cgofile out with it
-func cgoUnavailable() string {
-	out, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
-	if err != nil {
-		return fmt.Sprintf("go env failed: %v", err)
-	}
-	env := strings.Fields(string(out))
-	if len(env) < 2 || env[0] != "1" {
-		return "cgo is disabled"
-	}
-	if _, err := exec.LookPath(env[1]); err != nil {
-		return fmt.Sprintf("no C compiler: %v", err)
-	}
-	return ""
 }
 
 func TestSuggestedFixes(t *testing.T) {
