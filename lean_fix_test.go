@@ -238,6 +238,7 @@ func leanFixFlat(t *testing.T) {
 	for i, p := range progs {
 		var fix struct {
 			Family   bool      `json:"family"`
+			Cover    bool      `json:"cover"`
 			Paths    int       `json:"paths"`
 			ReadOnce int       `json:"readOnce"`
 			Touched  int       `json:"touched"`
@@ -252,6 +253,9 @@ func leanFixFlat(t *testing.T) {
 		}
 		if !fix.Family {
 			t.Fatalf("%s is not a program that the theorems about the fix are about:\n%s", p.Name, numbered(source, p.First, p.Last))
+		}
+		if !fix.Cover {
+			t.Fatalf("%s has a join that none of its edges reaches, and Run needs every join covered", p.Name)
 		}
 		var want []string
 		for _, e := range fix.Edits {

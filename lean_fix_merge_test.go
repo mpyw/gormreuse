@@ -30,6 +30,12 @@ import (
 
 type fixAnswer struct {
 	Family       bool      `json:"family"`
+	Cover        bool      `json:"cover"`
+	Paths        int       `json:"paths"`
+	ReadOnce     int       `json:"readOnce"`
+	Touched      int       `json:"touched"`
+	PhiRead      int       `json:"phiRead"`
+	PhiReadTouch int       `json:"phiReadTouched"`
 	Edits        []fixEdit `json:"edits"`
 	MergedIDs    []int     `json:"mergedIds"`
 	MergedParams []int     `json:"mergedParams"`
@@ -87,6 +93,9 @@ func leanFixMerge(t *testing.T) {
 		}
 		if !fix.Family {
 			t.Fatalf("%s is not a program that the theorems about the fix are about:\n%s", p.Name, numbered(source, p.First, p.Last))
+		}
+		if !fix.Cover {
+			t.Fatalf("%s has a join that none of its edges reaches, and Run needs every join covered:\n%s", p.Name, numbered(source, p.First, p.Last))
 		}
 		if len(fix.MergedParams) > 0 {
 			t.Fatalf("%s merges a parameter, and the test finds the root of a report by its line", p.Name)
@@ -175,6 +184,21 @@ func leanFixMerge(t *testing.T) {
 		}
 
 		countMergeShapes(seen, p, fix, mergedEdits, before, after, mergedAfter, again)
+		countPaths(seen, fix.Paths, fix.ReadOnce, fix.Touched)
+		if fix.PhiRead > 0 {
+			seen["program with a path that reads what a Phi makes, each value once"]++
+		}
+		if fix.PhiReadTouch > 0 {
+			seen["program with such a path that reads what a Phi makes, and the fix changes"]++
+		}
+		if len(fix.MergedIDs) > 0 {
+			if fix.ReadOnce > 0 {
+				seen["program with a merged root and a path that reads each value once"]++
+			}
+			if fix.Touched > 0 {
+				seen["program with a merged root and such a path that the fix changes"]++
+			}
+		}
 		problem := ""
 		switch {
 		case missing > 0 || len(unexplained) > 0:
@@ -365,17 +389,25 @@ func analyzerPairs(source []string, a analyzed) []string {
 }
 
 var leanFixMergeFloors = map[string]int{
-	"program with a merged root":                               100,
-	"program with a merged root and a reassignment":            8,
-	"program with a merged root and a parameter Session":       90,
-	"program with a merged root and a Session of another root": 20,
-	"program with a Session that only a merge needs":           60,
-	"program with edit reassign":                               90,
-	"program with edit sessionAfter":                           100,
-	"program with edit sessionTop":                             400,
-	"program with every report removed":                        400,
-	"program with no report":                                   90,
-	"program with a report left on a root that no Phi merges":  50,
+	"program with a merged root":                                                100,
+	"program with a merged root and a reassignment":                             8,
+	"program with a merged root and a parameter Session":                        90,
+	"program with a merged root and a Session of another root":                  20,
+	"program with a merged root and a path that reads each value once":          60,
+	"program with a merged root and such a path that the fix changes":           50,
+	"program with a path that reads what a Phi makes, each value once":          40,
+	"program with such a path that reads what a Phi makes, and the fix changes": 30,
+	"program with a path that reads each value once":                            400,
+	"program with a path that reuses":                                           1000,
+	"program with no path that reuses":                                          150,
+	"program with such a path that the fix changes":                             150,
+	"program with a Session that only a merge needs":                            60,
+	"program with edit reassign":                                                90,
+	"program with edit sessionAfter":                                            100,
+	"program with edit sessionTop":                                              400,
+	"program with every report removed":                                         400,
+	"program with no report":                                                    90,
+	"program with a report left on a root that no Phi merges":                   50,
 	"join with phi":                100,
 	"join of a threaded if":        30,
 	"reassigned in an arm, merged": 100,

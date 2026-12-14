@@ -205,6 +205,18 @@ control --lean "grmodel holds the first pass to the function itself" proof/GormR
     's/\| 1 => mergeProgFixed\n/| 1 => mergeProg\n/' \
     $fix_test
 
+# The paths of the theorem about the SQL of the fixed program
+# (`Prog.fix_same_sql`), through the joins.
+control --lean "grmodel says a join is not covered" proof/GormReuse/Reuse/Wire.lean \
+    's/\("cover", p\.coverB\)/("cover", false)/' \
+    $fix_test
+control --lean "grmodel finds every path reads each value once" proof/GormReuse/Reuse/Wire.lean \
+    's/paths\.filter p\.readsOnceB/paths.filter fun _ => true/' \
+    $fix_test
+control --lean "grmodel sees no call read what a Phi makes" proof/GormReuse/Reuse/FixMergeSame.lean \
+    's/\| \.phi d _ _ => d == c\.recv/| .phi d _ _ => false/' \
+    $fix_test
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi

@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import GormReuse.Reuse.FixSame
+import GormReuse.Reuse.FixMergeSame
 import GormReuse.Reuse.FixMerge
 
 /-!
@@ -184,18 +184,20 @@ def Report.toFixJson (p : Prog) (r : Report) : Json :=
 
 /-- The fix of a program: its edits, and what the analyzer reports for the
 program once they are made. `family` is whether the theorems about the fix are
-about the program (`Prog.family_sound`). `flat` is whether it has no merge, which
-`Prog.fix_same_sql` needs. `paths` is how many paths the program has,
-`readOnce` how many read each value once (`Prog.fix_same_sql` is about them),
-and `touched` how many of those run a call that the fix gave a `Session`, or
-reads one. A program with a merge has none of these. `mergedIds` are the calls
-whose result a `Phi` merges, and `mergedParams` the parameters that one does:
-the fix of `internal/fix` is made for these too, and the port is not
-(`Prog.fixedRoot`). -/
+about the program (`Prog.family_sound`), and `cover` whether every join is
+reached by one of its edges, which `Run` needs of it (`Prog.coverB_sound`).
+`paths` is how many paths the program has, `readOnce` how many read each value
+once, through the joins (`Prog.fix_same_sql` is about them), and `touched` how
+many of those run a call that the fix gave a `Session`, or reads one.
+`phiRead` is how many of the paths that read each value once run a call that
+reads what a `Phi` makes, and `phiReadTouched` how many of those the fix
+changes. `mergedIds` are the calls whose result a `Phi` merges, and `mergedParams` the
+parameters that one does: the fix of `internal/fix` is made for these too, and
+the port is not (`Prog.fixedRoot`). -/
 def Prog.fix (p : Prog) : Json :=
-  let paths := if p.flatB then assignments p.iteIds else []
+  let paths := assignments p.iteIds
   let once := paths.filter p.readsOnceB
-  Json.mkObj [("family", p.family), ("flat", p.flatB),
+  Json.mkObj [("family", p.family), ("cover", p.coverB),
     ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
     ("verdict", Json.arr (p.fixedVerdict.map (Report.toFixJson p)).toArray),
     ("mergedIds", Json.arr ((p.calls.filter (p.phiEdgeVals.contains ·.2.dst)).map
@@ -203,7 +205,9 @@ def Prog.fix (p : Prog) : Json :=
     ("mergedParams", Json.arr ((p.params.zipIdx.filter (p.phiEdgeVals.contains ·.1)).map
       fun u => Json.num u.2).toArray),
     ("paths", paths.length), ("readOnce", once.length),
-    ("touched", (once.filter p.touched).length)]
+    ("touched", (once.filter p.touched).length),
+    ("phiRead", (once.filter p.readsPhi).length),
+    ("phiReadTouched", ((once.filter p.readsPhi).filter p.touched).length)]
 
 /-- Whether the entries of `p` are those of the programs of `FixMerge.lean`
 that the test names (`which`): the function, after one pass of the fix, and
