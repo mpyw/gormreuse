@@ -19,8 +19,8 @@ kept over the values that a later call reads through it (`resv`). The facts
 that it needs are that `resv` stays in the names that exist
 (`Prog.res_closed`), that a register holds what the value it stands for holds
 (`Al`), and that a name that the fix gives a `Session` is never a name that a
-`Phi` makes or merges (`Prog.sessionVals_not_phi`). The last is why the
-theorem is about the port's fix, which leaves a merged value as it is, and
+`Phi` makes or merges (`Prog.sessionVals_not_phi`). The last is why this
+result is about the port's fix, which leaves a merged value as it is, and
 not about the `Session`s that merge.go puts after one.
 -/
 
