@@ -5,78 +5,14 @@ package gormreuse_test
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
-	"golang.org/x/tools/go/analysis/analysistest"
-
-	"github.com/mpyw/gormreuse"
 	"github.com/mpyw/gormreuse/internal/leanmodel"
 )
-
-// recorder collects what analysistest would have failed the test with.
-type recorder struct{ messages []string }
-
-func (r *recorder) Errorf(format string, args ...any) {
-	r.messages = append(r.messages, fmt.Sprintf(format, args...))
-}
-func (r *recorder) Error(args ...any)         { r.messages = append(r.messages, fmt.Sprint(args...)) }
-func (r *recorder) Fatal(args ...any)         { r.messages = append(r.messages, fmt.Sprint(args...)) }
-func (r *recorder) Fatalf(f string, a ...any) { r.messages = append(r.messages, fmt.Sprintf(f, a...)) }
-func (r *recorder) Helper()                   {}
-func (r *recorder) Log(...any)                {}
-func (r *recorder) Logf(string, ...any)       {}
-
-// kindOf says which kind of report of the Lean model a diagnostic is.
-func kindOf(msg string) string {
-	switch {
-	case strings.Contains(msg, "second branch"):
-		return "reuse"
-	case strings.Contains(msg, "Session/Debug copy shares"):
-		return "alias"
-	case strings.Contains(msg, "gormreuse:immutable-param directive") && strings.HasPrefix(msg, "mutable *gorm.DB passed"):
-		return "contract"
-	case strings.Contains(msg, "pure function pollutes"):
-		return "pure"
-	case strings.HasPrefix(msg, "redundant gormreuse:immutable-param"):
-		return "redundant"
-	}
-	return "other: " + msg
-}
-
-func copyTree(t *testing.T, from, to string) {
-	t.Helper()
-	err := filepath.WalkDir(from, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, path)
-		dst := filepath.Join(to, rel)
-		if d.IsDir() {
-			return os.MkdirAll(dst, 0o755)
-		}
-		in, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.Create(dst)
-		if err != nil {
-			return err
-		}
-		defer out.Close()
-		_, err = io.Copy(out, in)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 // TestLeanReuseVerdict holds the analyzer's verdict to the Lean model's
 // (proof/GormReuse/Reuse/Verdict.lean) on generated programs: the same
@@ -97,41 +33,14 @@ func TestLeanReuseVerdict(t *testing.T) {
 		seed, _ = strconv.ParseUint(v, 10, 64)
 		count, _ = strconv.Atoi(os.Getenv("LEAN_REUSE_COUNT"))
 	}
-	progs := leanmodel.Generate(seed, count, leanmodel.Options{})
+	progs := leanmodel.Generate(seed, count)
 	rendered := leanmodel.Render(progs)
 
-	gopath := t.TempDir()
-	copyTree(t, filepath.Join(analysistest.TestData(), "src", "gorm.io"), filepath.Join(gopath, "src", "gorm.io"))
-	pkgDir := filepath.Join(gopath, "src", "lean")
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "p.go"), []byte(rendered.Source), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	gopath := leanWritePackage(t, rendered.Source)
 	if dir := os.Getenv("LEAN_REUSE_DUMP"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, "p.go"), []byte(rendered.Source), 0o644)
 	}
-
-	rec := &recorder{}
-	results := analysistest.Run(rec, gopath, gormreuse.Analyzer, "lean")
-	if len(results) != 1 || results[0].Err != nil {
-		t.Fatalf("the analyzer did not run: %v %v", results, rec.messages)
-	}
-	for _, m := range rec.messages {
-		if !strings.Contains(m, "unexpected diagnostic") && !strings.Contains(m, "unexpected fact") {
-			t.Fatalf("the generated package does not load: %s", m)
-		}
-	}
-	fset := results[0].Pass.Fset
-	got := map[int]map[string]bool{}
-	for _, d := range results[0].Diagnostics {
-		line := fset.Position(d.Pos).Line
-		if got[line] == nil {
-			got[line] = map[string]bool{}
-		}
-		got[line][kindOf(d.Message)] = true
-	}
+	got := leanReports(leanRun(t, gopath))
 
 	requests := make([]map[string]any, len(progs))
 	for i, p := range progs {
@@ -198,13 +107,13 @@ func TestLeanReuseVerdict(t *testing.T) {
 				have[fmt.Sprintf("%s@%d", kind, line)] = true
 			}
 		}
-		if !sameSet(want, have) {
+		if !leanSameSet(want, have) {
 			lines := strings.Split(rendered.Source, "\n")
 			mismatches = append(mismatches, fmt.Sprintf("%s\nmodel:    %v\nanalyzer: %v\n%s",
-				p.Name, keys(want), keys(have), numbered(lines, p.First, p.Last)))
+				p.Name, leanKeys(want), leanKeys(have), leanNumbered(lines, p.First, p.Last)))
 		}
 	}
-	for _, k := range keys(setOf(seen)) {
+	for _, k := range leanKeys(leanSetOf(seen)) {
 		t.Logf("%-28s %d", k, seen[k])
 	}
 	for name, floor := range leanReuseFloors {
@@ -222,43 +131,6 @@ func TestLeanReuseVerdict(t *testing.T) {
 		}
 		t.Fatalf("%d of %d programs differ.\n\n%s", len(mismatches), len(progs), strings.Join(shown, "\n\n"))
 	}
-}
-
-func sameSet(a, b map[string]bool) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k := range a {
-		if !b[k] {
-			return false
-		}
-	}
-	return true
-}
-
-func keys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func numbered(lines []string, first, last int) string {
-	var b strings.Builder
-	for i := first; i <= last; i++ {
-		fmt.Fprintf(&b, "%4d  %s\n", i, lines[i-1])
-	}
-	return b.String()
-}
-
-func setOf(m map[string]int) map[string]bool {
-	out := make(map[string]bool, len(m))
-	for k := range m {
-		out[k] = true
-	}
-	return out
 }
 
 // leanReuseFloors is the fewest programs, of the 1500 that the test makes,

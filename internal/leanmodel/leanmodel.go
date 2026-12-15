@@ -6,6 +6,12 @@
 // The tests that use it build with the leanmodel tag, and need
 // GRM_LEAN_MODEL set to the built grmodel binary. Under the tag a missing
 // binary fails the test: a differential test that skips proves nothing.
+//
+// Every file of the package is //declscope:core. The runner, the program
+// model and its two generators are one unit: each generator reads the
+// other's method tables and the model's internals.
+//
+//declscope:core
 package leanmodel
 
 import (
