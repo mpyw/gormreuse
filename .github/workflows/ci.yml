@@ -29,7 +29,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Set up mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       # shrink goes first: a declaration it would unexport becomes private to
       # its file, and the analyzer then judges that narrower scope.
@@ -181,7 +181,7 @@ jobs:
       # version. It refuses to load a module whose go directive is newer than
       # the Go it was built with, so bump it there with the go directive.
       - name: Set up mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       - name: Run golangci-lint
         run: golangci-lint run ./...
