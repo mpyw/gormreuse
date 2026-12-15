@@ -158,8 +158,9 @@ gormreuse/
 ├── docs_test.go                 # These notes name only code that exists; the README pins name the latest release
 ├── growth_test.go               # TestAllocationGrowth: allocation and search-step growth on generated shapes (#302, #350)
 ├── lean_fix_test.go             # TestLeanFix: the analyzer's fixes, applied to generated programs, must make the edits of the Lean model, and the fixed source must get its reports
-├── lean_fix_merge_test.go       # TestLeanFix with a merge after an if: the edits and reports that the Lean model speaks of, and a second pass for a merged root
+├── lean_fix_merge_test.go       # TestLeanFix with a merge after an if, in lean_fix_test.go's namespace: the edits and reports that the Lean model speaks of, and a second pass for a merged root
 ├── lean_reuse_test.go           # TestLeanReuseVerdict: generated programs, as Go through the analyzer and as JSON through the Lean model, must get the same reports
+├── lean_test.go                # The helpers the three lean tests share: write a generated package, run the analyzer, read its reports
 ├── cmd/gormreuse/
 │   ├── main.go                  # CLI entry point (singlechecker)
 │   └── *_test.go                # Build the command and run it (go vet, //line, facts, inspector paths)
@@ -208,7 +209,7 @@ gormreuse/
 │   │   └── stmt.go              # The innermost statement at a position
 │   ├── goldentest/goldentest.go # Shared golden machinery (ApplyFixes, UpdateCommand)
 │   ├── leanmodel/
-│   │   ├── leanmodel.go         # Ask: runs the Lean model of gorm, proof/Main.lean, for the leanmodel tests
+│   │   ├── leanmodel.go         # Ask: runs the Lean model of gorm, proof/Main.lean, for the leanmodel tests. Every file of the package is //declscope:core
 │   │   ├── fix_gen.go           # GenerateFix: programs with no merge after an if and no hand-off, for the suggested fix
 │   │   ├── reuse.go             # Prog: a generated program, as Go source (Render) and as the JSON that the Lean model reads
 │   │   └── reuse_gen.go         # Generate: programs with ifs, merges, hand-offs and Session copies, laid out as go/ssa lays them out

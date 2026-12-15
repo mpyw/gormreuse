@@ -7,76 +7,45 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"golang.org/x/tools/go/analysis/analysistest"
-
-	"github.com/mpyw/gormreuse"
 	"github.com/mpyw/gormreuse/internal/leanmodel"
 	"github.com/mpyw/gormreuse/internal/typeutil"
 )
 
-type textEdit struct {
+type leanFixTextEdit struct {
 	offset int
 	end    int
 	text   string
 }
 
-type analyzed struct {
+type leanFixAnalyzed struct {
 	reports map[int]map[string]bool
 	// roots are the lines of the roots that the reuse reports of a line name.
 	roots map[int][]int
-	edits []textEdit
+	edits []leanFixTextEdit
 }
 
-var rootAt = regexp.MustCompile(`root at [^,:)]*:(\d+)`)
+var leanFixRootAt = regexp.MustCompile(`root at [^,:)]*:(\d+)`)
 
-func writePackage(t *testing.T, source string) string {
+func leanFixAnalyze(t *testing.T, gopath string) leanFixAnalyzed {
 	t.Helper()
-	gopath := t.TempDir()
-	copyTree(t, filepath.Join(analysistest.TestData(), "src", "gorm.io"), filepath.Join(gopath, "src", "gorm.io"))
-	pkgDir := filepath.Join(gopath, "src", "lean")
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "p.go"), []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return gopath
-}
-
-func analyze(t *testing.T, gopath string) analyzed {
-	t.Helper()
-	rec := &recorder{}
-	results := analysistest.Run(rec, gopath, gormreuse.Analyzer, "lean")
-	if len(results) != 1 || results[0].Err != nil {
-		t.Fatalf("the analyzer did not run: %v %v", results, rec.messages)
-	}
-	for _, m := range rec.messages {
-		if !strings.Contains(m, "unexpected diagnostic") && !strings.Contains(m, "unexpected fact") {
-			t.Fatalf("the generated package does not load: %s", m)
-		}
-	}
-	fset := results[0].Pass.Fset
-	out := analyzed{reports: map[int]map[string]bool{}, roots: map[int][]int{}}
-	for _, d := range results[0].Diagnostics {
+	res := leanRun(t, gopath)
+	fset := res.Pass.Fset
+	out := leanFixAnalyzed{reports: leanReports(res), roots: map[int][]int{}}
+	for _, d := range res.Diagnostics {
 		line := fset.Position(d.Pos).Line
-		if out.reports[line] == nil {
-			out.reports[line] = map[string]bool{}
-		}
-		out.reports[line][kindOf(d.Message)] = true
-		if m := rootAt.FindStringSubmatch(d.Message); m != nil {
+		if m := leanFixRootAt.FindStringSubmatch(d.Message); m != nil {
 			root, _ := strconv.Atoi(m[1])
 			out.roots[line] = append(out.roots[line], root)
 		}
 		for _, f := range d.SuggestedFixes {
 			for _, e := range f.TextEdits {
-				out.edits = append(out.edits, textEdit{
+				out.edits = append(out.edits, leanFixTextEdit{
 					offset: fset.PositionFor(e.Pos, false).Offset,
 					end:    fset.PositionFor(e.End, false).Offset,
 					text:   string(e.NewText),
@@ -86,14 +55,14 @@ func analyze(t *testing.T, gopath string) analyzed {
 	}
 	// Each diagnostic's fix is complete on its own, so two fixes may carry the
 	// same edit. The driver applies it once.
-	slices.SortStableFunc(out.edits, latestFirst)
+	slices.SortStableFunc(out.edits, leanFixLatestFirst)
 	out.edits = slices.Compact(out.edits)
 	return out
 }
 
-type lineOf []int
+type leanFixLineOf []int
 
-func newLineOf(source string) lineOf {
+func newLeanFixLineOf(source string) leanFixLineOf {
 	starts := []int{0}
 	for i, c := range []byte(source) {
 		if c == '\n' {
@@ -103,69 +72,69 @@ func newLineOf(source string) lineOf {
 	return starts
 }
 
-func (l lineOf) at(offset int) int {
+func (l leanFixLineOf) at(offset int) int {
 	n, _ := slices.BinarySearch(l, offset+1)
 	return n
 }
 
-func latestFirst(a, b textEdit) int {
+func leanFixLatestFirst(a, b leanFixTextEdit) int {
 	return cmp.Or(cmp.Compare(b.offset, a.offset), cmp.Compare(a.end, b.end), cmp.Compare(a.text, b.text))
 }
 
-func applyEdits(source string, edits []textEdit) string {
+func leanFixApplyEdits(source string, edits []leanFixTextEdit) string {
 	fixed := []byte(source)
 	sorted := slices.Clone(edits)
-	slices.SortStableFunc(sorted, latestFirst)
+	slices.SortStableFunc(sorted, leanFixLatestFirst)
 	for _, e := range sorted {
 		fixed = slices.Replace(fixed, e.offset, e.end, []byte(e.text)...)
 	}
 	return string(fixed)
 }
 
-func lineShift(source string, edits []textEdit) func(line int) int {
+func leanFixLineShift(source string, edits []leanFixTextEdit) func(line int) int {
 	lines := strings.Split(source, "\n")
-	starts := newLineOf(source)
+	starts := newLeanFixLineOf(source)
 	sorted := slices.Clone(edits)
-	slices.SortFunc(sorted, func(a, b textEdit) int { return cmp.Compare(a.offset, b.offset) })
+	slices.SortFunc(sorted, func(a, b leanFixTextEdit) int { return cmp.Compare(a.offset, b.offset) })
 	added := make([]int, len(sorted)+1)
 	for i, e := range sorted {
 		added[i+1] = added[i] + strings.Count(e.text, "\n")
 	}
 	return func(line int) int {
 		statementStart := starts[line-1] + len(lines[line-1]) - len(strings.TrimLeft(lines[line-1], "\t "))
-		editsBefore, _ := slices.BinarySearchFunc(sorted, statementStart+1, func(e textEdit, off int) int {
+		editsBefore, _ := slices.BinarySearchFunc(sorted, statementStart+1, func(e leanFixTextEdit, off int) int {
 			return cmp.Compare(e.offset, off)
 		})
 		return line + added[editsBefore]
 	}
 }
 
-type fixEdit struct {
+type leanFixEdit struct {
 	Kind  string `json:"kind"`
 	ID    int    `json:"id"`
 	Param int    `json:"param"`
 }
 
-func (e fixEdit) String() string {
+func (e leanFixEdit) String() string {
 	if e.Kind == "sessionTop" {
 		return fmt.Sprintf("%s(param %d)", e.Kind, e.Param)
 	}
 	return fmt.Sprintf("%s(id %d)", e.Kind, e.ID)
 }
 
-func goEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map[int]int, params []string) []string {
+func leanFixGoEdits(t *testing.T, line func(offset int) int, edits []leanFixTextEdit, idAt map[int]int, params []string) []string {
 	t.Helper()
 	var out []string
-	for _, e := range goFixEdits(t, line, edits, idAt, params) {
+	for _, e := range leanFixGoFixEdits(t, line, edits, idAt, params) {
 		out = append(out, e.String())
 	}
 	slices.Sort(out)
 	return out
 }
 
-func goFixEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt map[int]int, params []string) []fixEdit {
+func leanFixGoFixEdits(t *testing.T, line func(offset int) int, edits []leanFixTextEdit, idAt map[int]int, params []string) []leanFixEdit {
 	t.Helper()
-	var out []fixEdit
+	var out []leanFixEdit
 	for _, e := range edits {
 		if e.end != e.offset {
 			t.Fatalf("the fix replaces text, and the model only inserts: %q", e.text)
@@ -173,14 +142,14 @@ func goFixEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt 
 		l := line(e.offset)
 		switch {
 		case e.text == ".Session(&gorm.Session{})":
-			out = append(out, fixEdit{Kind: "sessionAfter", ID: idAt[l]})
+			out = append(out, leanFixEdit{Kind: "sessionAfter", ID: idAt[l]})
 		case strings.HasSuffix(e.text, " = ") && !strings.Contains(e.text, "Session"):
-			out = append(out, fixEdit{Kind: "reassign", ID: idAt[l]})
+			out = append(out, leanFixEdit{Kind: "reassign", ID: idAt[l]})
 		default:
 			found := false
 			for i, name := range params {
 				if strings.HasPrefix(e.text, name+" = "+name+".Session(&gorm.Session{})") {
-					out = append(out, fixEdit{Kind: "sessionTop", Param: i})
+					out = append(out, leanFixEdit{Kind: "sessionTop", Param: i})
 					found = true
 				}
 			}
@@ -192,9 +161,9 @@ func goFixEdits(t *testing.T, line func(offset int) int, edits []textEdit, idAt 
 	return out
 }
 
-const defaultFixSeed uint64 = 1
+const leanFixSeed uint64 = 1
 
-const defaultFixCount = 1500
+const leanFixCount = 1500
 
 func TestLeanFix(t *testing.T) {
 	t.Run("no merge", leanFixFlat)
@@ -203,7 +172,7 @@ func TestLeanFix(t *testing.T) {
 }
 
 func leanFixFlat(t *testing.T) {
-	seed, count := defaultFixSeed, defaultFixCount
+	seed, count := leanFixSeed, leanFixCount
 	if v := os.Getenv("LEAN_REUSE_SEED"); v != "" {
 		seed, _ = strconv.ParseUint(v, 10, 64)
 		count, _ = strconv.Atoi(os.Getenv("LEAN_REUSE_COUNT"))
@@ -218,11 +187,11 @@ func leanFixFlat(t *testing.T) {
 		}
 		idAt[line] = id
 	}
-	a := analyze(t, writePackage(t, rendered.Source))
-	fixed := applyEdits(rendered.Source, a.edits)
-	b := analyze(t, writePackage(t, fixed))
-	shift := lineShift(rendered.Source, a.edits)
-	lines := newLineOf(rendered.Source)
+	a := leanFixAnalyze(t, leanWritePackage(t, rendered.Source))
+	fixed := leanFixApplyEdits(rendered.Source, a.edits)
+	b := leanFixAnalyze(t, leanWritePackage(t, fixed))
+	shift := leanFixLineShift(rendered.Source, a.edits)
+	lines := newLeanFixLineOf(rendered.Source)
 	source := strings.Split(rendered.Source, "\n")
 
 	requests := make([]map[string]any, len(progs))
@@ -231,18 +200,18 @@ func leanFixFlat(t *testing.T) {
 	}
 	answers := leanmodel.Ask(t, requests)
 
-	checkFinishers(t)
+	leanFixCheckFinishers(t)
 
 	var mismatches []string
 	seen := map[string]int{}
 	for i, p := range progs {
 		var fix struct {
-			Family   bool      `json:"family"`
-			Cover    bool      `json:"cover"`
-			Paths    int       `json:"paths"`
-			ReadOnce int       `json:"readOnce"`
-			Touched  int       `json:"touched"`
-			Edits    []fixEdit `json:"edits"`
+			Family   bool          `json:"family"`
+			Cover    bool          `json:"cover"`
+			Paths    int           `json:"paths"`
+			ReadOnce int           `json:"readOnce"`
+			Touched  int           `json:"touched"`
+			Edits    []leanFixEdit `json:"edits"`
 			Verdict  []struct {
 				Kind string `json:"kind"`
 				ID   int    `json:"id"`
@@ -252,7 +221,7 @@ func leanFixFlat(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !fix.Family {
-			t.Fatalf("%s is not a program that the theorems about the fix are about:\n%s", p.Name, numbered(source, p.First, p.Last))
+			t.Fatalf("%s is not a program that the theorems about the fix are about:\n%s", p.Name, leanNumbered(source, p.First, p.Last))
 		}
 		if !fix.Cover {
 			t.Fatalf("%s has a join that none of its edges reaches, and Run needs every join covered", p.Name)
@@ -263,13 +232,13 @@ func leanFixFlat(t *testing.T) {
 		}
 		slices.Sort(want)
 
-		var mine []textEdit
+		var mine []leanFixTextEdit
 		for _, e := range a.edits {
 			if l := lines.at(e.offset); l >= p.First && l <= p.Last {
 				mine = append(mine, e)
 			}
 		}
-		have := goEdits(t, lines.at, mine, idAt, []string{"db", "db2"})
+		have := leanFixGoEdits(t, lines.at, mine, idAt, []string{"db", "db2"})
 
 		wantReports, haveReports := map[string]bool{}, map[string]bool{}
 		for _, r := range fix.Verdict {
@@ -294,17 +263,17 @@ func leanFixFlat(t *testing.T) {
 			}
 		}
 
-		countFixShapes(seen, p, fix.Edits, before, after)
-		countPaths(seen, fix.Paths, fix.ReadOnce, fix.Touched)
-		if !slices.Equal(want, have) || !sameSet(wantReports, haveReports) {
+		leanFixCountShapes(seen, p, fix.Edits, before, after)
+		leanFixCountPaths(seen, fix.Paths, fix.ReadOnce, fix.Touched)
+		if !slices.Equal(want, have) || !leanSameSet(wantReports, haveReports) {
 			mismatches = append(mismatches, fmt.Sprintf("%s\nmodel edits:    %v\nanalyzer edits: %v\nmodel reports after:    %v\nanalyzer reports after: %v\n%s",
-				p.Name, want, have, keys(wantReports), keys(haveReports), numbered(source, p.First, p.Last)))
+				p.Name, want, have, leanKeys(wantReports), leanKeys(haveReports), leanNumbered(source, p.First, p.Last)))
 		}
 	}
-	for _, k := range keys(setOf(seen)) {
+	for _, k := range leanKeys(leanSetOf(seen)) {
 		t.Logf("%-52s %d", k, seen[k])
 	}
-	if seed == defaultFixSeed && count == defaultFixCount {
+	if seed == leanFixSeed && count == leanFixCount {
 		for name, floor := range leanFixFloors {
 			if seen[name] < floor {
 				t.Errorf("only %d of the %d programs have %q, and the floor is %d: the generator no longer makes that shape", seen[name], len(progs), name, floor)
@@ -320,7 +289,7 @@ func leanFixFlat(t *testing.T) {
 	}
 }
 
-func checkFinishers(t *testing.T) {
+func leanFixCheckFinishers(t *testing.T) {
 	t.Helper()
 	var methods []string
 	if err := json.Unmarshal(leanmodel.Ask(t, []map[string]any{{"fn": "names"}})[0], &methods); err != nil {
@@ -341,7 +310,7 @@ func checkFinishers(t *testing.T) {
 	}
 }
 
-func countFixShapes(seen map[string]int, p *leanmodel.Prog, edits []fixEdit, before, after int) {
+func leanFixCountShapes(seen map[string]int, p *leanmodel.Prog, edits []leanFixEdit, before, after int) {
 	discarded := leanmodel.DiscardedIDs(p)
 	kinds := map[string]bool{}
 	for _, e := range edits {
@@ -378,7 +347,7 @@ func countFixShapes(seen map[string]int, p *leanmodel.Prog, edits []fixEdit, bef
 	}
 }
 
-func countPaths(seen map[string]int, paths, readOnce, touched int) {
+func leanFixCountPaths(seen map[string]int, paths, readOnce, touched int) {
 	if readOnce > 0 {
 		seen["program with a path that reads each value once"]++
 	}

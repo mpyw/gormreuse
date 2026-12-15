@@ -1,5 +1,7 @@
 //go:build leanmodel
 
+//declscope:core // one unit with leanmodel.go, which says why
+
 package leanmodel
 
 import (
@@ -17,15 +19,15 @@ import (
 // an edge for each way into the inner one. The generator makes the same
 // graph, simplifies it the same way, and reads the Phis off it.
 
-// Options tune what the generator makes. A zero field is the default.
-type Options struct {
-	// Hands is the chance, in percent, that a statement is a hand-off.
-	Hands int
-	// Ifs is the chance, in percent, that a statement is an if.
-	Ifs int
-	// Fix makes programs of chain methods and finishers only, for the test of
+// options tune what the generator makes. A zero field is the default.
+type options struct {
+	// hands is the chance, in percent, that a statement is a hand-off.
+	hands int
+	// ifs is the chance, in percent, that a statement is an if.
+	ifs int
+	// fix makes programs of chain methods and finishers only, for the test of
 	// the suggested fix.
-	Fix bool
+	fix bool
 }
 
 // sval is the value of a variable: a number, or the Phi of a join that is
@@ -74,7 +76,7 @@ type gen struct {
 	id      int
 	vars    int
 	ncallee int
-	opt     Options
+	opt     options
 
 	blocks []*sblock
 	cur    *sblock
@@ -106,15 +108,17 @@ type usage struct {
 }
 
 // Generate makes n programs from seed.
-func Generate(seed uint64, n int, opt Options) []*Prog {
-	if opt.Hands == 0 {
-		opt.Hands = 14
+func Generate(seed uint64, n int) []*Prog { return generate(seed, n, options{}) }
+
+func generate(seed uint64, n int, opt options) []*Prog {
+	if opt.hands == 0 {
+		opt.hands = 14
 	}
-	if opt.Hands < 0 {
-		opt.Hands = 0
+	if opt.hands < 0 {
+		opt.hands = 0
 	}
-	if opt.Ifs == 0 {
-		opt.Ifs = 22
+	if opt.ifs == 0 {
+		opt.ifs = 22
 	}
 	g := &gen{r: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), opt: opt}
 	progs := make([]*Prog, n)
@@ -166,13 +170,13 @@ func (g *gen) prog(i int) *Prog {
 	db2 := &varState{name: "db2", cur: &sval{val: 1, resolved: true}}
 	g.scope = []*varState{db, db2}
 	g.force, g.readNext = nil, nil
-	g.declareMerge = g.opt.Fix && g.chance(60)
+	g.declareMerge = g.opt.fix && g.chance(60)
 	g.preludeD, g.dvar = 0, nil
-	if g.opt.Fix && g.chance(40) {
+	if g.opt.fix && g.chance(40) {
 		g.preludeD = 1
 	}
 	g.cur = g.newBlock()
-	p.Body = g.block(0, 2+g.pick(4))
+	p.body = g.block(0, 2+g.pick(4))
 	g.cur.instrs++ // the return
 	g.cur.jump = false
 	g.optimize()
@@ -190,9 +194,9 @@ func (g *gen) block(depth, n int) []Node {
 	for range n {
 		roll := g.pick(100)
 		switch {
-		case depth < 3 && roll < g.opt.Ifs:
+		case depth < 3 && roll < g.opt.ifs:
 			out = append(out, Node{If: g.ifStmt(depth)})
-		case g.opt.Hands > 0 && roll < g.opt.Ifs+g.opt.Hands:
+		case g.opt.hands > 0 && roll < g.opt.ifs+g.opt.hands:
 			out = append(out, Node{Hand: g.hand()})
 			g.cur.instrs++
 		default:
@@ -262,7 +266,7 @@ func (g *gen) ifStmt(depth int) *If {
 			v.cur = &sval{ite: d, node: s, v: v}
 		}
 	}
-	if g.opt.Fix && len(g.written) > 0 {
+	if g.opt.fix && len(g.written) > 0 {
 		g.readNext = g.written[g.pick(len(g.written))]
 		g.written = g.written[:0]
 	}
@@ -369,7 +373,7 @@ func (g *gen) methodTable() []method {
 }
 
 func (g *gen) call() *Call {
-	if g.opt.Fix {
+	if g.opt.fix {
 		return g.fixCall()
 	}
 	table := g.methodTable()
@@ -543,24 +547,7 @@ func (g *gen) fixCall() *Call {
 		g.readNext = nil
 	}
 	if recv == nil && !m.finisher && roll < 38 {
-		var plain []*varState
-		for _, v := range g.scope {
-			if !v.merge {
-				plain = append(plain, v)
-			}
-		}
-		var locals []*varState
-		for _, v := range plain {
-			if v.name != "db" && v.name != "db2" {
-				locals = append(locals, v)
-			}
-		}
-		switch {
-		case top && len(locals) > 0 && g.chance(75):
-			recv = locals[g.pick(len(locals))]
-		case top && len(plain) > 0 && g.chance(45):
-			recv = plain[g.pick(len(plain))]
-		default:
+		if recv = g.fixDropRecv(top); recv == nil {
 			roll = 50
 		}
 	}
@@ -580,6 +567,39 @@ func (g *gen) fixCall() *Call {
 		c.DstVar = forced.name
 		return c
 	}
+	g.fixAssign(c, dst, top, roll, declareMerge, declareD)
+	return c
+}
+
+// fixDropRecv picks the receiver of a chain that nothing reads: a variable
+// that is never written in an arm, a local one first, and only at the top of
+// the function. It returns nil when the chain is to be kept instead.
+func (g *gen) fixDropRecv(top bool) *varState {
+	var plain []*varState
+	for _, v := range g.scope {
+		if !v.merge {
+			plain = append(plain, v)
+		}
+	}
+	var locals []*varState
+	for _, v := range plain {
+		if v.name != "db" && v.name != "db2" {
+			locals = append(locals, v)
+		}
+	}
+	switch {
+	case top && len(locals) > 0 && g.chance(75):
+		return locals[g.pick(len(locals))]
+	case top && len(plain) > 0 && g.chance(45):
+		return plain[g.pick(len(plain))]
+	}
+	return nil
+}
+
+// fixAssign writes the result of c, dst, to a new variable or to one in scope.
+// In an arm, only a variable that may merge is written. declareMerge and
+// declareD are fixCall's: the new variable may merge, or is the prelude's d.
+func (g *gen) fixAssign(c *Call, dst *sval, top bool, roll int, declareMerge, declareD bool) {
 	var targets []*varState
 	for _, v := range g.scope {
 		if v.name != "db" && v.name != "db2" && (top || v.merge) {
@@ -599,18 +619,17 @@ func (g *gen) fixCall() *Call {
 		v.cur = dst
 		c.DstVar, c.Declare = v.name, true
 		g.scope = append(g.scope, v)
-		return c
+		return
 	}
 	v := targets[g.pick(len(targets))]
 	v.cur = dst
 	c.DstVar = v.name
-	return c
 }
 
 // forceMerge makes the first call of an arm of a program of the suggested fix
 // write a variable that may merge, often enough that the programs have merges.
 func (g *gen) forceMerge() {
-	if !g.opt.Fix || !g.chance(50) {
+	if !g.opt.fix || !g.chance(50) {
 		return
 	}
 	var merges []*varState
@@ -625,4 +644,4 @@ func (g *gen) forceMerge() {
 }
 
 // AllCalls lists every call of the program, in every arm.
-func AllCalls(p *Prog) []*Call { return collectCalls(p.Body) }
+func AllCalls(p *Prog) []*Call { return collectCalls(p.body) }

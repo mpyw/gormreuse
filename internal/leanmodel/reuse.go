@@ -1,5 +1,7 @@
 //go:build leanmodel
 
+//declscope:core // one unit with leanmodel.go, which says why
+
 package leanmodel
 
 // Generated programs for the differential test of the analyzer's verdict
@@ -101,7 +103,7 @@ type Node struct {
 // Prog is a function that gets two *gorm.DB parameters, values 0 and 1.
 type Prog struct {
 	Name string
-	Body []Node
+	body []Node
 	// First and Last are the lines the rendered function, with its callees,
 	// takes up.
 	First, Last int
@@ -152,7 +154,7 @@ var (
 
 // JSON is the program as grmodel reads it.
 func (p *Prog) JSON() map[string]any {
-	return map[string]any{"params": []int{0, 1}, "body": nodesJSON(p.Body)}
+	return map[string]any{"params": []int{0, 1}, "body": nodesJSON(p.body)}
 }
 
 func nodesJSON(ns []Node) []any {
@@ -260,7 +262,7 @@ func Render(progs []*Prog) Rendered {
 				}
 			}
 		}
-		collect(p.Body)
+		collect(p.body)
 		for _, c := range callees {
 			if c.Pure {
 				emit("//gormreuse:pure")
@@ -306,7 +308,7 @@ func Render(progs []*Prog) Rendered {
 				}
 			}
 		}
-		render(p.Body, "\t")
+		render(p.body, "\t")
 		emit("}")
 		p.Last = line - 1
 	}
@@ -436,7 +438,7 @@ func Features(p *Prog) []string {
 			}
 		}
 	}
-	walk(p.Body, 0)
+	walk(p.body, 0)
 	out := make([]string, 0, len(set))
 	for k := range set {
 		out = append(out, k)

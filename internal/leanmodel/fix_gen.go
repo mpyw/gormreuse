@@ -1,5 +1,7 @@
 //go:build leanmodel
 
+//declscope:core // one unit with leanmodel.go, which says why
+
 package leanmodel
 
 import (
@@ -82,10 +84,10 @@ func (g *fixGen) prog(i int) *Prog {
 		}
 	}
 	preludeVars := g.scope[2:]
-	p.Body = append(prelude, g.block(0, 2+g.pick(6))...)
+	p.body = append(prelude, g.block(0, 2+g.pick(6))...)
 	for _, v := range preludeVars {
 		if v.reads == 0 {
-			p.Body = append(p.Body, Node{Blank: v.name})
+			p.body = append(p.body, Node{Blank: v.name})
 		}
 	}
 	return p
@@ -205,7 +207,7 @@ func DiscardedIDs(p *Prog) map[int]bool {
 			}
 		}
 	}
-	walk(p.Body)
+	walk(p.body)
 	return out
 }
 
@@ -213,7 +215,7 @@ func DiscardedIDs(p *Prog) map[int]bool {
 // after an if. The fix is made for each (see generator.fixCall for the rules
 // that keep a chain that it reassigns off a merge).
 func GenerateFixMerge(seed uint64, n int) []*Prog {
-	return Generate(seed, n, Options{Fix: true, Hands: -1})
+	return generate(seed, n, options{fix: true, hands: -1})
 }
 
 func edge(val int, arms ...Step) Edge { return Edge{Val: val, Path: arms} }
@@ -250,7 +252,7 @@ func MergePasses() [3]*Prog {
 			Else: []Node{call(5, 6, 1, "Where", "db2", "v4"), {Blank: "v4"}},
 			Phis: edges}
 		body := append(append(append([]Node{}, head...), Node{If: outer}), tail...)
-		return &Prog{Name: name, Body: body}
+		return &Prog{Name: name, body: body}
 	}
 	first := build("MergePass0",
 		[]Node{group(1, 2, 0, "db", "v1", true)},
