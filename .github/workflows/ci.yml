@@ -172,7 +172,9 @@ jobs:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v -run 'TestLeanFix$' .
 
-      # Each seeded bug must make the comparison fail.
+      # Each seeded bug must make the comparison fail. Bugs in Go files reach
+      # the go command through -overlay and run in parallel, one per CPU; bugs
+      # in Lean files are seeded in place and run alone.
       - name: Seed bugs
         run: ./scripts/controls.sh
 

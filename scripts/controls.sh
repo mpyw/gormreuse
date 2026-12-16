@@ -10,52 +10,133 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 export GRM_LEAN_MODEL="$PWD/proof/.lake/build/bin/grmodel"
-failed=0
+
+place=0 ran=0
+# GRM_CONTROLS_FILTER, a bash regex, runs only the controls whose name, file,
+# bug or command it matches, such as gorm\.go|Wire\.lean.
+filter=${GRM_CONTROLS_FILTER:-}
+# GRM_CONTROLS_JOBS is how many controls on Go files run at once. The default
+# is the number of CPUs.
+jobs_max=${GRM_CONTROLS_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+if ! [[ $jobs_max =~ ^[1-9][0-9]*$ ]]; then
+    echo "GRM_CONTROLS_JOBS is $jobs_max, not a positive number" >&2
+    exit 2
+fi
+
+# Each control writes its outcome to a file named by its place, and the outcomes
+# are printed in the order of this file once all have run.
+work=$(mktemp -d)
 
 # control [--lean] <name> <file> <perl substitution> <command that must fail>
+#
+# A bug in a Go file is never written to the checkout. The edited copy reaches
+# the go command through -overlay, set in GOFLAGS so that the go commands the
+# tests start build it too. So controls on Go files run in parallel. The
+# checks they run write only to t.TempDir(), and read grmodel, which only the
+# controls on Lean files rebuild.
+#
+# A bug in any other file is written in place, so it runs alone: the running
+# controls finish first, and later ones wait for it.
 #
 # With --lean, the bug is in the Lean model. grmodel is built with it, and
 # the bug must still build, so that the command catches it, not lake build.
 # Then grmodel is built again from the restored file, so that later controls
 # run the real model.
 control() {
+    place=$((place + 1))
+    if [ -n "$filter" ] && ! [[ "$*" =~ $filter ]]; then
+        return
+    fi
+    ran=$((ran + 1))
     local lean=false
     if [ "$1" = --lean ]; then
         lean=true
         shift
     fi
-    local name="$1" file="$2" subst="$3"
-    shift 3
+    if ! $lean && [[ $2 == *.go ]]; then
+        while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do
+            sleep 0.2
+        done
+        overlay_control "$@" >"$work/$place" 2>&1 &
+    else
+        wait
+        in_place_control "$lean" "$@" >"$work/$place" 2>&1
+    fi
+}
+
+# seed <name> <file> <perl substitution> <copy> writes the file with the bug to
+# copy. It prints why the control proves nothing when the bug does not apply.
+seed() {
+    local name="$1" file="$2" subst="$3" copy="$4"
     if [ ! -f "$file" ]; then
         echo "BROKEN $name: no file $file"
-        failed=1
-        return
+        return 1
     fi
-    local backup
-    backup=$(mktemp)
-    cp "$file" "$backup"
-    perl -0pi -e "$subst" "$file"
-    if cmp -s "$file" "$backup"; then
+    cp "$file" "$copy"
+    perl -0pi -e "$subst" "$copy"
+    if cmp -s "$file" "$copy"; then
         echo "INCONCLUSIVE $name: the bug no longer applies to $file"
-        failed=1
-    elif $lean && ! rebuild_lean; then
-        echo "BROKEN $name: the Lean model doesn't build with the bug, so lake build catches it, not the check"
-        failed=1
-    elif "$@" >/dev/null 2>&1; then
+        return 1
+    fi
+}
+
+overlay_control() {
+    local name="$1" file="$2" subst="$3"
+    shift 3
+    local dir copy
+    dir=$(mktemp -d "$work/overlay.XXXXXX")
+    copy="$dir/$(basename "$file")"
+    seed "$name" "$file" "$subst" "$copy" || return
+    printf '{"Replace":{"%s":"%s"}}\n' "$PWD/$file" "$copy" >"$dir/overlay.json"
+    export GOFLAGS="${GOFLAGS:+$GOFLAGS }-overlay=$dir/overlay.json"
+    if "$@" >/dev/null 2>&1; then
         echo "MISSED $name: the check passed with the bug seeded"
-        failed=1
     else
         echo "caught $name"
     fi
-    cp "$backup" "$file"
-    rm -f "$backup"
+}
+
+in_place_control() {
+    local lean="$1" name="$2" file="$3" subst="$4"
+    shift 4
+    local seeded
+    seeded=$(mktemp "$work/seeded.XXXXXX")
+    seed "$name" "$file" "$subst" "$seeded" || return
+    pending_file=$file pending_backup=$(mktemp "$work/backup.XXXXXX")
+    cp "$file" "$pending_backup"
+    cp "$seeded" "$file"
+    if $lean && ! rebuild_lean; then
+        echo "BROKEN $name: the Lean model doesn't build with the bug, so lake build catches it, not the check"
+    elif "$@" >/dev/null 2>&1; then
+        echo "MISSED $name: the check passed with the bug seeded"
+    else
+        echo "caught $name"
+    fi
+    restore_pending
     if $lean && ! rebuild_lean; then
         echo "BROKEN $name: the Lean model doesn't build once $file is restored"
-        failed=1
     fi
 }
 
 rebuild_lean() { (cd proof && lake build grmodel >/dev/null 2>&1); }
+
+# restore_pending puts back the file a control edits in place. The trap runs it
+# when the script stops, so an interrupted run leaves no bug seeded.
+pending_file='' pending_backup=''
+restore_pending() {
+    if [ -n "$pending_file" ]; then
+        cp "$pending_backup" "$pending_file"
+        pending_file='' pending_backup=''
+    fi
+}
+cleanup() {
+    restore_pending
+    if [ -n "$work" ] && [ -d "$work" ]; then
+        rm -r -- "$work"
+    fi
+}
+trap cleanup EXIT
+trap 'kill $(jobs -p) 2>/dev/null; wait; cleanup; exit 130' INT TERM
 
 method_classes="go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil"
 
@@ -216,7 +297,22 @@ control --lean "grmodel finds every path reads each value once" proof/GormReuse/
 control --lean "grmodel sees no call read what a Phi makes" proof/GormReuse/Reuse/FixMergeSame.lean \
     's/\| \.phi d _ _ => d == c\.recv/| .phi d _ _ => false/' \
     $fix_test
-
+wait
+if [ "$ran" -eq 0 ]; then
+    echo "no control matches GRM_CONTROLS_FILTER=$filter" >&2
+    exit 2
+fi
+failed=0
+for ((p = 1; p <= place; p++)); do
+    [ -f "$work/$p" ] || continue
+    cat "$work/$p"
+    if [ ! -s "$work/$p" ] || grep -qv '^caught ' "$work/$p"; then
+        failed=1
+    fi
+done
+echo
 if [ "$failed" -ne 0 ]; then
+    echo "$ran controls ran, and at least one is not caught"
     exit 1
 fi
+echo "all $ran controls caught"
