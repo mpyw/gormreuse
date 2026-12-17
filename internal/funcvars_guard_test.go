@@ -62,17 +62,45 @@ func TestNoSiteWithoutFuncVarsByAccident(t *testing.T) {
 }
 
 // funcVarsGuardIsZero reports whether arg spells the zero FuncVars:
-// FuncVars{} or callsite.FuncVars{}.
+// FuncVars{}, callsite.FuncVars{}, or {} with the type left out (Go 1.28,
+// #446). arg is the FuncVars parameter, so a literal without a type has that
+// type.
 func funcVarsGuardIsZero(arg ast.Expr) bool {
 	lit, ok := arg.(*ast.CompositeLit)
 	if !ok || len(lit.Elts) > 0 {
 		return false
 	}
 	switch typ := lit.Type.(type) {
+	case nil:
+		return true
 	case *ast.Ident:
 		return typ.Name == "FuncVars"
 	case *ast.SelectorExpr:
 		return typ.Sel.Name == "FuncVars"
 	}
 	return false
+}
+
+func TestFuncVarsGuardIsZero(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]bool{
+		"FuncVars{}":          true,
+		"callsite.FuncVars{}": true,
+		"FuncVars{table: t}":  false,
+		"Other{}":             false,
+		"vars":                false,
+	} {
+		arg, err := parser.ParseExpr(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := funcVarsGuardIsZero(arg); got != want {
+			t.Errorf("funcVarsGuardIsZero(%s) = %v, want %v", src, got, want)
+		}
+	}
+	// SiteOf(instr, {}) from Go 1.28 on. The parser of an older Go cannot
+	// read it, so the literal is built by hand.
+	if !funcVarsGuardIsZero(&ast.CompositeLit{}) {
+		t.Error("funcVarsGuardIsZero({}) = false, want true")
+	}
 }
