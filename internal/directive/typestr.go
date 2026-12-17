@@ -21,8 +21,6 @@ func receiverTypeStringFromExpr(expr ast.Expr) string {
 
 // exprToTypeString converts a type ast.Expr to a string representation.
 // For generic types like GenericReceiver[T], returns just the base type name.
-//
-//declscope:shared // immutable_input.go compares receiver type strings too
 func exprToTypeString(expr ast.Expr) string {
 	switch e := expr.(type) {
 	case *ast.Ident:
