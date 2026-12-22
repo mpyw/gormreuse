@@ -253,7 +253,7 @@ const inspectorE2EDiff = `--- $DIR/app.go (old)
  func pureWithoutDB(n int) {}
  
  func closures(db *gorm.DB) {
-@@ -44,10 +38,11 @@
+@@ -44,10 +42,11 @@
  	g := func(q *gorm.DB) { //gormreuse:pure
  	}
  	//gormreuse:pure
@@ -267,7 +267,7 @@ const inspectorE2EDiff = `--- $DIR/app.go (old)
  	f(q)
  	g(q)
  	a(q)
-@@ -56,14 +49,13 @@
+@@ -56,14 +55,13 @@
  }
  
  func trailing() {
@@ -283,7 +283,7 @@ const inspectorE2EDiff = `--- $DIR/app.go (old)
  func noReturn(db *gorm.DB) {}
  
  func usesBase(db *gorm.DB) {
-@@ -79,17 +65,18 @@
+@@ -79,17 +77,18 @@
  }
  
  func nested(db *gorm.DB, run func(func())) {
