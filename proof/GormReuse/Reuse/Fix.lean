@@ -36,9 +36,7 @@ family return no `*gorm.DB`.
 The port has no rule for a merged root. `Generate` gives the other edges of a
 `Phi` a Session too (`mergedEdges`, merge.go:30, `phiMergedEdges`, merge.go:244,
 `mergingPhis`, merge.go:195), and the port does not, so `fixedRoot` leaves a
-merged root alone and `fix_removes` says what such a root may keep. One pass is
-not always enough for it, because the tracer takes the root of a `Phi` from its
-first edge: `merge_fix_needs_second_pass` (FixMerge.lean, #435).
+merged root alone and `fix_removes` says what such a root may keep.
 
 Every guard of `Generate` that the family cannot reach is not here. These are
 `changedElsewhere` (a hand-off, `go`, `defer`, a struct that holds the root),

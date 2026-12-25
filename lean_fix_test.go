@@ -168,7 +168,6 @@ const leanFixCount = 1500
 func TestLeanFix(t *testing.T) {
 	t.Run("no merge", leanFixFlat)
 	t.Run("merge after an if", leanFixMerge)
-	t.Run("a merged root needs a second pass", leanFixSecondPass)
 }
 
 func leanFixFlat(t *testing.T) {

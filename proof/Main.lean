@@ -18,9 +18,6 @@ JSON.
 * `{"fn":"fix","prog":P}` answers the suggested fix of P: its edits, the reports
   of the analyzer on the fixed program, and the counts that the test holds
   (`Prog.fix` in `GormReuse/Reuse/Wire.lean`).
-* `{"fn":"isMergeProg","which":K,"prog":P}` answers whether P has the entries of
-  the K-th program of `GormReuse/Reuse/FixMerge.lean`, so that the test holds
-  the programs of that theorem to the analyzer.
 * `{"fn":"method","name":N}` answers what the port knows of the method N: its
   `file` and `line` in gorm, its class, and whether it returns a `*gorm.DB`.
   A name the port lacks is `{"found":false}`.
@@ -53,9 +50,6 @@ def call (j : Json) : Except String Json := do
   | "fix" =>
     let p ← Prog.ofJson (← j.getObjVal? "prog")
     return p.fix
-  | "isMergeProg" =>
-    let p ← Prog.ofJson (← j.getObjVal? "prog")
-    return Json.bool (p.isMergeProg (← j.getObjValAs? Nat "which"))
   | "method" =>
     match Method.find? (← j.getObjValAs? String "name") with
     | some m => return describe m

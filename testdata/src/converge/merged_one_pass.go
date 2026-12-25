@@ -104,3 +104,22 @@ func mopDiscardedInLoopOnEdge(db *gorm.DB, c bool, items []int) {
 	}
 	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
 }
+
+// mopUnreadChainOnOtherEdge: the Group("a") before the if merges with the one
+// inside it, and is read again after it. A chain on it ends in a result that
+// is assigned to _, which does not keep it from getting a Session (#435).
+func mopUnreadChainOnOtherEdge(db, db2 *gorm.DB, c, d bool) {
+	v1 := db.Group("a")
+	if c {
+		v2 := v1.Joins("a")
+		if d {
+			v1 = v2.Group("a")
+		} else {
+			_ = v2.Joins("a")
+		}
+	} else {
+		_ = db2.Where("a")
+	}
+	v1.Take(nil)
+	_ = v1.Joins("a") // want `\*gorm\.DB reused: second branch from mutable root`
+}

@@ -2,6 +2,7 @@ package fix
 
 import (
 	"cmp"
+	"go/ast"
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
@@ -279,11 +280,15 @@ func (g *Generator) phiMergedEdges(root ssa.Value, phis []*ssa.Phi) []ssa.Value 
 // referrers is a Phi, or a *gorm.DB method with v as its receiver that runs a
 // query, returns a copy, or returns a value that is itself only merged or
 // chained on. `db = db.Where("a")` in an if is; `applyTenant(db)` and a
-// discarded `db.Where("a")` are not.
+// discarded `db.Where("a")` are not. `_ = db.Where("a")` is: the source drops
+// the result on purpose, so the condition is not meant for db (#435).
 func (g *Generator) mergeOnly(v ssa.Value) bool {
 	refs := v.Referrers()
-	if refs == nil || len(*refs) == 0 {
+	if refs == nil {
 		return false
+	}
+	if len(*refs) == 0 {
+		return g.mergeAssignsUnread(v)
 	}
 	for _, ref := range *refs {
 		switch ref := ref.(type) {
@@ -301,6 +306,19 @@ func (g *Generator) mergeOnly(v ssa.Value) bool {
 		}
 	}
 	return true
+}
+
+// mergeAssignsUnread reports whether v, a value that nothing reads, is a call
+// whose result the source assigns, as `_ = db.Where("a")` does, and does not
+// drop as a statement of its own.
+func (g *Generator) mergeAssignsUnread(v ssa.Value) bool {
+	if call, ok := v.(*ssa.Call); ok {
+		if file := g.findFileContaining(call.Pos()); file != nil {
+			_, assigned := g.findStmtAtPos(file, call.Pos()).(*ast.AssignStmt)
+			return assigned
+		}
+	}
+	return false
 }
 
 // mergeDiscardsChain reports whether call, a *gorm.DB method, starts a
