@@ -1,0 +1,16 @@
+the Lean fix reassigns a finisher
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Fix.lean b/proof/GormReuse/Reuse/Fix.lean
+--- a/proof/GormReuse/Reuse/Fix.lean
++++ b/proof/GormReuse/Reuse/Fix.lean
+@@ -104,7 +104,7 @@
+ /-- The statement is a discarded chain method (`discardedChainToReassign`,
+ reassign.go:216-254). -/
+ def Prog.reassignable (p : Prog) (c : Call) : Bool :=
+-  p.discards.contains c.id && !isFinisher c.name && c.cls == .branch
++  p.discards.contains c.id && c.cls == .branch
+ 
+ /-- The uses of `r` that the fix reassigns (`findReassignedChains`). -/
+ def Prog.reassigned (p : Prog) (r : Val) : List (Entry × Call) :=

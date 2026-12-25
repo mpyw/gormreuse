@@ -1,0 +1,16 @@
+a finisher is reassigned
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
+--- a/internal/fix/reassign.go
++++ b/internal/fix/reassign.go
+@@ -214,7 +214,7 @@
+ //
+ //declscope:shared // param.go withholds immutable-param from a parameter with such a chain
+ func (g *Generator) discardedChainToReassign(use pollution.UsageInfo) (*ast.ExprStmt, ast.Expr, bool) {
+-	if use.Method == "" || typeutil.IsFinisher(use.Method) || typeutil.IsImmutableReturningBuiltin(use.Method) {
++	if use.Method == "" || typeutil.IsImmutableReturningBuiltin(use.Method) {
+ 		return nil, nil, false
+ 	}
+ 	file := g.findFileContaining(use.Call)

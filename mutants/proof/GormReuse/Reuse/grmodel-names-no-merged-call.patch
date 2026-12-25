@@ -1,0 +1,20 @@
+grmodel names no merged call
+
+The fix of a program that merges a variable after an if. The model makes
+the fix for a root that no Phi merges, and the test holds the analyzer's fix
+for a merged one to what the model says of the rest.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -195,7 +195,7 @@
+   Json.mkObj [("family", p.family), ("cover", p.coverB),
+     ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
+     ("verdict", Json.arr (p.fixedVerdict.map (Report.toFixJson p)).toArray),
+-    ("mergedIds", Json.arr ((p.calls.filter (p.phiEdgeVals.contains ·.2.dst)).map
++    ("mergedIds", Json.arr ((p.calls.filter (fun _ => false)).map
+       fun u => Json.num u.2.id).toArray),
+     ("mergedParams", Json.arr ((p.params.zipIdx.filter (p.phiEdgeVals.contains ·.1)).map
+       fun u => Json.num u.2).toArray),

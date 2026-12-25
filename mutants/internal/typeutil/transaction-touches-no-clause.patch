@@ -1,0 +1,19 @@
+Transaction touches no clause
+
+Each edit makes internal/typeutil class a method of gorm differently from what
+gorm's runtime, ported in Lean, does with it.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/internal/typeutil/gorm.go b/internal/typeutil/gorm.go
+--- a/internal/typeutil/gorm.go
++++ b/internal/typeutil/gorm.go
+@@ -249,7 +249,7 @@
+ 	// Init methods - create new instance
+ 	"Open":        receiverRead,
+ 	"Begin":       receiverRead,
+-	"Transaction": receiverRead,
++	"Transaction": receiverStateOnly,
+ 	// Builds SQL from a copy of the Statement
+ 	"ToSQL": receiverRead,
+ 	// State only

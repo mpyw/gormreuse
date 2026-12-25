@@ -1,0 +1,16 @@
+grmodel misnames a kind
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -141,7 +141,7 @@
+ def Kind.name : Kind → String
+   | .reuse => "reuse"
+   | .alias => "alias"
+-  | .contract => "contract"
++  | .contract => "reuse"
+   | .pure => "pure"
+   | .redundant => "redundant"
+ 

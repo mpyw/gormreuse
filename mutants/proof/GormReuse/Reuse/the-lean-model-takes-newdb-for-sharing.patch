@@ -1,0 +1,19 @@
+the Lean model takes NewDB for sharing
+
+Verdict.lean is pinned by the proofs of Origin.lean, so a bug that still
+builds is one in a rule that no proof reads, and the differential test is what
+finds it.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/proof/GormReuse/Reuse/Verdict.lean b/proof/GormReuse/Reuse/Verdict.lean
+--- a/proof/GormReuse/Reuse/Verdict.lean
++++ b/proof/GormReuse/Reuse/Verdict.lean
+@@ -86,7 +86,6 @@
+     | none => ⟨true, true⟩
+     | some l =>
+       let isolated := l.context == .t || l.prepareStmt == .t || l.skipHooks == .t
+-        || l.newDB == .t
+       ⟨!isolated && l.initialized != .t, l.initialized != .f⟩
+   | _ => ⟨false, false⟩
+ 

@@ -1,0 +1,16 @@
+a source reaches a target on another arm
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/pollution/tracker.go b/internal/ssa/pollution/tracker.go
+--- a/internal/ssa/pollution/tracker.go
++++ b/internal/ssa/pollution/tracker.go
+@@ -819,7 +819,7 @@
+ 
+ 			// Check CFG reachability (across closures, at their invocation
+ 			// sites), on a path that keeps the root of src (#375)
+-			if t.reaches(root, src, target) {
++			if true {
+ 				t.addViolationWithContext(target.Pos, root)
+ 				break
+ 			}

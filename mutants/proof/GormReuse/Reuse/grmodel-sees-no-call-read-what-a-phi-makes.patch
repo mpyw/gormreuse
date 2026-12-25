@@ -1,0 +1,19 @@
+grmodel sees no call read what a Phi makes
+
+The paths of the theorem about the SQL of the fixed program
+(`Prog.fix_same_sql`), through the joins.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/FixMergeSame.lean b/proof/GormReuse/Reuse/FixMergeSame.lean
+--- a/proof/GormReuse/Reuse/FixMergeSame.lean
++++ b/proof/GormReuse/Reuse/FixMergeSame.lean
+@@ -114,7 +114,7 @@
+     match e.op with
+     | .call c => (p.trace σ).any fun e' =>
+         match e'.op with
+-        | .phi d _ _ => d == c.recv
++        | .phi d _ _ => false
+         | _ => false
+     | _ => false
+ 

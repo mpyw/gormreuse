@@ -167,7 +167,7 @@ gormreuse/
 │   └── *_test.go                # Build the command and run it (go vet, //line, facts, inspector paths)
 ├── plugin/plugin.go             # golangci-lint module plugin (no settings; shares Analyzer)
 ├── proof/                       # Lean proofs of gorm's instance model and of the reuse verdict; verify.sh builds them
-├── scripts/controls.sh          # Seeds bugs that the Lean comparison must catch
+├── mutants/                     # Bugs that the tests and the Lean comparison must catch, as patches for mutpatch
 ├── scripts/e2e_ormy.sh          # Runs the tests of e2e/internal against ormy
 │
 ├── internal/

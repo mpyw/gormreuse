@@ -1,0 +1,18 @@
+a Session or Debug copy is no read of its root
+
+The rule looks like a detail, but it keeps the analyzer from a missed bug.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+--- a/internal/ssa/handler/call.go
++++ b/internal/ssa/handler/call.go
+@@ -709,7 +709,7 @@
+ // argument of a call in v's chain (#185). Violations are found later in
+ // DetectViolations.
+ func recordCallAliasUses(v ssa.Value, block *ssa.BasicBlock, pos token.Pos, ctx *Context) {
+-	for _, aliased := range ctx.RootTracer.FindAliasedRoots(v, ctx.LoopInfo) {
++	for _, aliased := range ctx.RootTracer.FindAliasedRoots(v, ctx.LoopInfo)[:0] {
+ 		ctx.Tracker.RecordAliasUse(aliased.Root, aliased.Copy.Pos(), aliased.Argument, block, pos)
+ 	}
+ }

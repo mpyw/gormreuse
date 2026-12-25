@@ -1,0 +1,16 @@
+the Lean fix puts a Session after a parameter
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Fix.lean b/proof/GormReuse/Reuse/Fix.lean
+--- a/proof/GormReuse/Reuse/Fix.lean
++++ b/proof/GormReuse/Reuse/Fix.lean
+@@ -175,7 +175,7 @@
+   if p.fixedRoot r then
+     (p.reassigned r).map (fun u => Edit.reassign u.2.id)
+       ++ (p.sessionKeys r).map fun k =>
+-        if p.isParam k then Edit.sessionTop k else Edit.sessionAfter (p.defId k)
++        Edit.sessionAfter (p.defId k)
+   else []
+ 
+ def Prog.fixEdits (p : Prog) : List Edit :=

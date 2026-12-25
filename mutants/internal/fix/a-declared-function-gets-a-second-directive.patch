@@ -1,0 +1,16 @@
+a declared function gets a second directive
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -70,7 +70,7 @@
+ 	for _, edge := range g.mergedEdges(root, uses) {
+ 		p, ok := edge.(*ssa.Parameter)
+ 		switch {
+-		case !ok || p == root || g.tracer.DeclaresImmutableParam(p.Parent()) || !g.canFixParam(p):
++		case !ok || p == root || !g.canFixParam(p):
+ 		case g.paramCallersIsolate(p):
+ 			edits = append(edits, g.generateImmutableParamFix(p)[0].TextEdits...)
+ 		default:

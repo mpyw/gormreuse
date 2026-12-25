@@ -1,0 +1,16 @@
+a merge is no reassignment
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+--- a/internal/ssa/handler/call.go
++++ b/internal/ssa/handler/call.go
+@@ -158,7 +158,7 @@
+ 			switch u := user.(type) {
+ 			case *ssa.Phi:
+ 				// Control flow merge: q = ... on one path
+-				next, merge = u, u
++				next, merge = u, nil
+ 			case *ssa.Extract:
+ 				// The *gorm.DB of a tuple result: q, err = helper(q) (#176)
+ 				if typeutil.IsGormDB(u.Type()) {

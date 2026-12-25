@@ -1,0 +1,19 @@
+a method that gorm does not have
+
+Each edit makes internal/typeutil class a method of gorm differently from what
+gorm's runtime, ported in Lean, does with it.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/internal/typeutil/gorm.go b/internal/typeutil/gorm.go
+--- a/internal/typeutil/gorm.go
++++ b/internal/typeutil/gorm.go
+@@ -243,7 +243,7 @@
+ // This map is unexported to prevent external modification.
+ var receiverUses = map[string]receiverUse{
+ 	// Safe methods - return immutable copy
+-	"Session":     receiverRead,
++	"Sessions":     receiverRead,
+ 	"WithContext": receiverRead,
+ 	"Debug":       receiverRead,
+ 	// Init methods - create new instance

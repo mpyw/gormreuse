@@ -1,0 +1,16 @@
+uses on exclusive arms conflict
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/internal/fix/use.go b/internal/fix/use.go
+--- a/internal/fix/use.go
++++ b/internal/fix/use.go
+@@ -92,7 +92,7 @@
+ 			continue
+ 		}
+ 		for _, later := range uses[i+1:] {
+-			if a.CanReach(first.Block, later.Block) {
++			if a.CanReach(first.Block, later.Block) || true {
+ 				return true
+ 			}
+ 		}

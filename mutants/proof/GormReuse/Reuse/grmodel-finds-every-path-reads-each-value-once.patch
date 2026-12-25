@@ -1,0 +1,19 @@
+grmodel finds every path reads each value once
+
+The paths of the theorem about the SQL of the fixed program
+(`Prog.fix_same_sql`), through the joins.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -191,7 +191,7 @@
+ the port is not (`Prog.fixedRoot`). -/
+ def Prog.fix (p : Prog) : Json :=
+   let paths := assignments p.iteIds
+-  let once := paths.filter p.readsOnceB
++  let once := paths.filter fun _ => true
+   Json.mkObj [("family", p.family), ("cover", p.coverB),
+     ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
+     ("verdict", Json.arr (p.fixedVerdict.map (Report.toFixJson p)).toArray),

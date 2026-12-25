@@ -1,0 +1,16 @@
+an edge whose chain ends in _ gets no Session
+
+Check: go test -count=1 -run TestFixesConverge .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -290,7 +290,7 @@
+ 		return false
+ 	}
+ 	if len(*refs) == 0 {
+-		return g.mergeAssignsUnread(v)
++		return false
+ 	}
+ 	for _, ref := range *refs {
+ 		switch ref := ref.(type) {

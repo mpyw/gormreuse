@@ -1,0 +1,16 @@
+a directive that the function needs is redundant
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/immutable.go b/internal/immutable.go
+--- a/internal/immutable.go
++++ b/internal/immutable.go
+@@ -222,7 +222,7 @@
+ 			continue // signature-invalid: handled by reportUnusedDirectiveFuncs
+ 		}
+ 		// pure ⇒ param never branched ⇒ redundant by construction (not flagged)
+-		if pureFuncs != nil && pureFuncs.Contains(fn) || needsImmutableParam[fn] {
++		if pureFuncs != nil && pureFuncs.Contains(fn) {
+ 			for _, pos := range immutableParamFuncs.CommentsOf(fn) {
+ 				kept[pos] = true
+ 			}

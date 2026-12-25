@@ -1,0 +1,16 @@
+an edge with a discarded chain is followed
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -290,7 +290,7 @@
+ 		return false
+ 	}
+ 	if len(*refs) == 0 {
+-		return g.mergeAssignsUnread(v)
++		return true
+ 	}
+ 	for _, ref := range *refs {
+ 		switch ref := ref.(type) {

@@ -1,0 +1,16 @@
+grmodel says no program is of the family
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -192,7 +192,7 @@
+ def Prog.fix (p : Prog) : Json :=
+   let paths := assignments p.iteIds
+   let once := paths.filter p.readsOnceB
+-  Json.mkObj [("family", p.family), ("cover", p.coverB),
++  Json.mkObj [("family", false), ("cover", p.coverB),
+     ("edits", Json.arr (p.fixEdits.map Edit.toJson).toArray),
+     ("verdict", Json.arr (p.fixedVerdict.map (Report.toFixJson p)).toArray),
+     ("mergedIds", Json.arr ((p.calls.filter (p.phiEdgeVals.contains ·.2.dst)).map

@@ -1,0 +1,18 @@
+Row returns a *gorm.DB in the Lean model
+
+The bug is in a method's body, or in a citation, that no proof reads.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+--- a/proof/GormReuse/Gorm/Methods.lean
++++ b/proof/GormReuse/Gorm/Methods.lean
+@@ -93,7 +93,7 @@
+ 
+ /-- The same, for the methods that return no `*gorm.DB` (`Row`, `Rows`, `ScanRows`, `Connection`, `SetupJoinTable`). `Connection` returns `db.Error` before `getInstance` when it is set (finisher_api.go:614-616), and writes `ConnPool` after (finisher_api.go:630). -/
+ def chainNoResult : List Method := [
+-  ⟨"Row", "finisher_api.go", 516, [.chainCall 1 false]⟩,
++  ⟨"Row", "finisher_api.go", 516, [.chainCall 1 true]⟩,
+   ⟨"Rows", "finisher_api.go", 526, [.chainCall 1 false]⟩,
+   ⟨"ScanRows", "finisher_api.go", 592, [.chainCall 1 false]⟩,
+   ⟨"Connection", "finisher_api.go", 613, [.chainCall 1 false]⟩,

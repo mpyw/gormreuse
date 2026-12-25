@@ -182,11 +182,14 @@ jobs:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v -run 'TestLeanFix$' .
 
-      # Each seeded bug must make the comparison fail. Bugs in Go files reach
-      # the go command through -overlay and run in parallel, one per CPU; bugs
-      # in Lean files are seeded in place and run alone.
+      # mutpatch comes from mise.toml.
+      - name: Set up mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # Each bug in mutants/ must make its check fail. Each runs in a copy of
+      # the checkout, which starts from the Lean build above.
       - name: Seed bugs
-        run: ./scripts/controls.sh
+        uses: mpyw/mutpatch@f7cc0d417d97cb1fcc60ebe43e9e0a6df8e0dcbd # v0.1.1
 
   lint:
     name: Lint
