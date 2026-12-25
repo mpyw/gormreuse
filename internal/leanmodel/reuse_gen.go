@@ -651,6 +651,3 @@ func (g *gen) forceMerge() {
 		g.force = merges[g.pick(len(merges))]
 	}
 }
-
-// AllCalls lists every call of the program, in every arm.
-func AllCalls(p *Prog) []*Call { return collectCalls(p.body) }
