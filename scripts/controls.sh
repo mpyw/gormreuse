@@ -351,17 +351,17 @@ control --lean "grmodel says no program is of the family" proof/GormReuse/Reuse/
 control "a merged root is not followed" internal/fix/merge.go \
     's/if phis := mergingPhis\(root\); len\(phis\) > 0 \{/if phis := mergingPhis(root); len(phis) > 1<<30 {/' \
     $fix_test
-control "an edge with an unread chain is followed" internal/fix/merge.go \
-    's/(func \(g \*Generator\) mergeOnly\(v ssa\.Value\) bool \{\n\trefs := v\.Referrers\(\)\n\tif refs == nil \|\| len\(\*refs\) == 0 \{\n\t\treturn )false/$1true/' \
-    $fix_test
+control "an edge whose chain ends in _ gets no Session" internal/fix/merge.go \
+    's/return g\.mergeAssignsUnread\(v\)/return false/' \
+    go test -count=1 -run TestFixesConverge .
+control "an edge with a discarded chain is followed" internal/fix/merge.go \
+    's/return g\.mergeAssignsUnread\(v\)/return true/' \
+    go test -count=1 -run TestGoldenFiles .
 control --lean "grmodel takes no root for a merged one" proof/GormReuse/Reuse/Wire.lean \
     's/\("merged", p\.phiEdgeVals\.contains v\)/("merged", false)/' \
     $fix_test
 control --lean "grmodel names no merged call" proof/GormReuse/Reuse/Wire.lean \
     's/p\.calls\.filter \(p\.phiEdgeVals\.contains ·\.2\.dst\)/p.calls.filter (fun _ => false)/' \
-    $fix_test
-control --lean "grmodel holds the first pass to the function itself" proof/GormReuse/Reuse/Wire.lean \
-    's/\| 1 => mergeProgFixed\n/| 1 => mergeProg\n/' \
     $fix_test
 
 # The paths of the theorem about the SQL of the fixed program

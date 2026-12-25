@@ -30,6 +30,7 @@ import (
 //     of the analyzer is a Session on a merged root;
 //   - the reports on the fixed program, left out those on a merged root, are the
 //     model's;
+//   - one pass leaves no report on a merged root (#435);
 //   - when the model has no such report left, a second pass of the analyzer's
 //     fix leaves no reuse report at all, whatever the root.
 
@@ -180,7 +181,7 @@ func (r *leanFixMergeRun) check(t *testing.T, p *leanmodel.Prog, fix leanFixAnsw
 		}
 	}
 
-	leanFixCountMergeShapes(seen, p, fix, edits.merged, before, after, mergedAfter, again)
+	leanFixCountMergeShapes(seen, p, fix, edits.merged, before, after)
 	leanFixCountPaths(seen, fix.Paths, fix.ReadOnce, fix.Touched)
 	leanFixCountMergeReads(seen, fix)
 	problem := ""
@@ -189,6 +190,8 @@ func (r *leanFixMergeRun) check(t *testing.T, p *leanmodel.Prog, fix leanFixAnsw
 		problem = "the edits differ"
 	case !leanSameSet(wantReports, haveReports):
 		problem = "the reports on the fixed program differ"
+	case mergedAfter > 0:
+		problem = "one pass leaves a report on a merged root"
 	case modelLeft == 0 && again > 0:
 		problem = "a second pass leaves a report, and the model has none that a merge does not explain"
 	}
@@ -303,7 +306,7 @@ func leanFixCountMergeReads(seen map[string]int, fix leanFixAnswer) {
 }
 
 func leanFixCountMergeShapes(seen map[string]int, p *leanmodel.Prog, fix leanFixAnswer, mergedEdits []string,
-	before, after, mergedAfter, again int) {
+	before, after int) {
 	kinds := map[string]bool{}
 	for _, e := range fix.Edits {
 		kinds[e.Kind] = true
@@ -331,17 +334,11 @@ func leanFixCountMergeShapes(seen map[string]int, p *leanmodel.Prog, fix leanFix
 	switch {
 	case before == 0:
 		seen["program with no report"]++
-	case after == 0 && mergedAfter == 0:
+	case after == 0:
 		seen["program with every report removed"]++
 	}
 	if after > 0 {
 		seen["program with a report left on a root that no Phi merges"]++
-	}
-	if mergedAfter > 0 {
-		seen["program with a report left on a merged root"]++
-		if again == 0 {
-			seen["program with a report on a merged root that a second pass removes"]++
-		}
 	}
 	for _, f := range leanmodel.Features(p) {
 		switch f {
@@ -366,94 +363,6 @@ func leanFixFixedRange(src []string, name string) map[int]bool {
 			out[i+1] = true
 		}
 	}
-	return out
-}
-
-// leanFixSecondPass holds merge_fix_needs_second_pass
-// (proof/GormReuse/Reuse/FixMerge.lean) to the analyzer. The model's verdicts on
-// the three programs of the theorem are the analyzer's on the function, on
-// the function after one pass of its fix, and after two.
-func leanFixSecondPass(t *testing.T) {
-	passes := leanmodel.MergePasses()
-	for k, p := range passes {
-		var same bool
-		raw := leanmodel.Ask(t, []map[string]any{{"fn": "isMergeProg", "which": k, "prog": p.JSON()}})[0]
-		if err := json.Unmarshal(raw, &same); err != nil {
-			t.Fatal(err)
-		}
-		if !same {
-			t.Fatalf("%s is not program %d of FixMerge.lean", p.Name, k)
-		}
-	}
-
-	var modelPairs [3][]string
-	asks := make([]map[string]any, len(passes))
-	for k, p := range passes {
-		asks[k] = map[string]any{"fn": "verdict", "prog": p.JSON()}
-	}
-	for k, raw := range leanmodel.Ask(t, asks) {
-		var reports []struct {
-			Kind string `json:"kind"`
-			ID   int    `json:"id"`
-			Root *int   `json:"root"`
-		}
-		if err := json.Unmarshal(raw, &reports); err != nil {
-			t.Fatal(err)
-		}
-		dstID := map[int]int{}
-		for _, call := range leanmodel.AllCalls(passes[k]) {
-			dstID[call.Dst] = call.ID
-		}
-		rendered := leanmodel.Render(passes[k : k+1])
-		source := strings.Split(rendered.Source, "\n")
-		for _, r := range reports {
-			if r.Kind != "reuse" || r.Root == nil {
-				t.Fatalf("pass %d: the model reports %+v, and the test reads reuse reports with a root", k, r)
-			}
-			modelPairs[k] = append(modelPairs[k], leanFixReportText(source, rendered.Line[r.ID], rendered.Line[dstID[*r.Root]]))
-		}
-	}
-
-	first := leanmodel.Render(passes[:1])
-	a := leanFixAnalyze(t, leanWritePackage(t, first.Source))
-	fixed1 := leanFixApplyEdits(first.Source, a.edits)
-	b := leanFixAnalyze(t, leanWritePackage(t, fixed1))
-	fixed2 := leanFixApplyEdits(fixed1, b.edits)
-	c := leanFixAnalyze(t, leanWritePackage(t, fixed2))
-	got := [3][]string{
-		leanFixAnalyzerPairs(strings.Split(first.Source, "\n"), a),
-		leanFixAnalyzerPairs(strings.Split(fixed1, "\n"), b),
-		leanFixAnalyzerPairs(strings.Split(fixed2, "\n"), c),
-	}
-	for k := range got {
-		if !slices.Equal(got[k], modelPairs[k]) {
-			t.Errorf("pass %d: the model reports %q, and the analyzer %q", k, modelPairs[k], got[k])
-		}
-	}
-	if len(modelPairs[0]) != 1 || len(modelPairs[1]) != 1 || len(modelPairs[2]) != 0 {
-		t.Errorf("the model's reports are %q, and the theorem says one, one, none", modelPairs)
-	}
-	if modelPairs[0][0] == modelPairs[1][0] {
-		t.Errorf("the root of the report is the same after the first pass: %q", modelPairs[1][0])
-	}
-}
-
-// leanFixReportText names a report by the text of its line and of its root's.
-func leanFixReportText(source []string, line, root int) string {
-	return strings.TrimSpace(source[line-1]) + " <- " + strings.TrimSpace(source[root-1])
-}
-
-func leanFixAnalyzerPairs(source []string, a leanFixAnalyzed) []string {
-	var out []string
-	for line, kinds := range a.reports {
-		if !kinds["reuse"] {
-			continue
-		}
-		for _, root := range a.roots[line] {
-			out = append(out, leanFixReportText(source, line, root))
-		}
-	}
-	slices.Sort(out)
 	return out
 }
 

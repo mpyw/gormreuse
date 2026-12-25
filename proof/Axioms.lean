@@ -200,7 +200,6 @@ import GormReuse
 #print axioms GormReuse.Reuse.mem_sortEntries
 #print axioms GormReuse.Reuse.mem_trace
 #print axioms GormReuse.Reuse.mem_usesOf
-#print axioms GormReuse.Reuse.merge_fix_needs_second_pass
 #print axioms GormReuse.Reuse.merge_report_can_be_false
 #print axioms GormReuse.Reuse.no_redef
 #print axioms GormReuse.Reuse.no_redef_own

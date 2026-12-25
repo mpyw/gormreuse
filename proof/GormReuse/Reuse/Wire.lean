@@ -1,6 +1,5 @@
 import Lean.Data.Json
 import GormReuse.Reuse.FixMergeSame
-import GormReuse.Reuse.FixMerge
 
 /-!
 # The programs and verdicts as JSON
@@ -208,15 +207,5 @@ def Prog.fix (p : Prog) : Json :=
     ("touched", (once.filter p.touched).length),
     ("phiRead", (once.filter p.readsPhi).length),
     ("phiReadTouched", ((once.filter p.readsPhi).filter p.touched).length)]
-
-/-- Whether the entries of `p` are those of the programs of `FixMerge.lean`
-that the test names (`which`): the function, after one pass of the fix, and
-after two. -/
-def Prog.isMergeProg (p : Prog) (which : Nat) : Bool :=
-  let q := match which with
-    | 0 => mergeProg
-    | 1 => mergeProgFixed
-    | _ => mergeProgFixed2
-  p.params == q.params && p.entries == q.entries
 
 end GormReuse.Reuse

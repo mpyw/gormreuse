@@ -297,9 +297,8 @@ theorem Prog.call_not_session (hf : p.Family) {o : Entry} {c : Call} (h : (o, c)
 that a `Phi` merges, or on a root that the original reuses and the fix is
 withheld for. The fix of `internal/fix` is made for a merged root too
 (merge.go), and the port is not (`Prog.fixedRoot`): what the port says is that
-the report of a root that is not merged is gone, and `merge_fix_needs_second_pass`
-is a merged root whose report the fix leaves. A program with no such root has no
-report after the fix. -/
+the report of a root that is not merged is gone. A program with no such root has
+no report after the fix. -/
 theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
     (hrep : rep ∈ p.fixedVerdict g) (hk : rep.kind = Kind.reuse) :
     ∃ r, rep.root = some r ∧ ((p.reuses r = true ∧ p.withheld r = true) ∨ r ∈ p.phiEdgeVals) := by
