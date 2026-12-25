@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"path"
 	"strconv"
 
 	"golang.org/x/tools/go/analysis"
@@ -12,15 +13,18 @@ import (
 	"github.com/mpyw/gormreuse/internal/typeutil"
 )
 
-// gormNameAt returns the selector prefix that refers to gorm.io/gorm at every
-// one of positions in file: "gorm." for a plain import, "<alias>." for an
+// gormNameAt returns the selector prefix that refers to gormPath, the import
+// path of gorm or of a fork (see typeutil.GormPackagePath), at every one of
+// positions in file: "gorm." for a plain import, "<alias>." for an
 // aliased one, or "" for a dot import. Each name is resolved in the scope at
 // the position, so a parameter or local variable named gorm that shadows the
 // import there is seen (#200).
 //
 // When no import of the file can be used there, importName is the name of an
 // import to add: "gorm", or "gormio", "gormio2" and so on when gorm is taken,
-// such as by another package imported as gorm. A blank import has no usable
+// such as by another package imported as gorm. For ormy the names are "ormy",
+// "ormyio" and so on, so the fixes of a gorm value and of an ormy value in one
+// file never add two imports under one name. A blank import has no usable
 // name. The name must be free in the whole file, not only at positions: each
 // diagnostic's fix asks for its own positions, and the driver applies them
 // together, so a name that depended on them added the same import twice under
@@ -30,8 +34,8 @@ import (
 // would be an import cycle (#378).
 //
 //declscope:shared // session.go's sessionEdits qualifies each Session with it
-func (g *Generator) gormNameAt(file *ast.File, positions []token.Pos) (qualifier, importName string) {
-	if g.pass.Pkg.Path() == gormImportPath {
+func (g *Generator) gormNameAt(file *ast.File, gormPath string, positions []token.Pos) (qualifier, importName string) {
+	if g.pass.Pkg.Path() == gormPath {
 		return "", ""
 	}
 	resolvesAt := func(name string, want func(types.Object) bool) bool {
@@ -43,7 +47,7 @@ func (g *Generator) gormNameAt(file *ast.File, positions []token.Pos) (qualifier
 		}
 		return true
 	}
-	isGorm := func(pkg *types.Package) bool { return pkg != nil && pkg.Path() == gormImportPath }
+	isGorm := func(pkg *types.Package) bool { return pkg != nil && pkg.Path() == gormPath }
 	for _, imp := range file.Imports {
 		pkgName := g.pass.TypesInfo.PkgNameOf(imp)
 		if pkgName == nil || !isGorm(pkgName.Imported()) {
@@ -61,9 +65,10 @@ func (g *Generator) gormNameAt(file *ast.File, positions []token.Pos) (qualifier
 			}
 		}
 	}
-	name := "gorm"
+	base := path.Base(gormPath)
+	name := base
 	for i := 1; !g.gormImportNameFree(file, name); i++ {
-		name = "gormio"
+		name = base + "io"
 		if i > 1 {
 			name += strconv.Itoa(i)
 		}
@@ -91,15 +96,14 @@ func (g *Generator) gormImportNameFree(file *ast.File, name string) bool {
 	return free
 }
 
-const gormImportPath = "gorm.io/gorm"
-
-// gormImportEdit adds an import of gorm.io/gorm named name to file. A name
-// other than gorm is written as an alias.
+// gormImportEdit adds an import of gormPath named name to file. A name other
+// than the package's own, which is the last element of gormPath, is written
+// as an alias.
 //
 //declscope:shared // session.go's sessionEdits adds the import with it
-func gormImportEdit(file *ast.File, name string) analysis.TextEdit {
-	spec := strconv.Quote(gormImportPath)
-	if name != "gorm" {
+func gormImportEdit(file *ast.File, gormPath, name string) analysis.TextEdit {
+	spec := strconv.Quote(gormPath)
+	if name != path.Base(gormPath) {
 		spec = name + " " + spec
 	}
 

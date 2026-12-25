@@ -225,16 +225,6 @@ var readOnlyArgMethods = map[string]int{
 	"FirstOrCreate": 1,
 }
 
-// wrapperFuncs maps each package path and function name of a function that
-// wraps its arguments for a query, without reading them, to the index of its
-// first wrapped parameter. Every later parameter is wrapped too. GORM binds a
-// *gorm.DB inside the result as a subquery, as if it were passed directly
-// (#253, checked in e2e/internal/subquery_wrapper_test.go).
-var wrapperFuncs = map[[2]string]int{
-	{"gorm.io/gorm", "Expr"}:  1,
-	{"database/sql", "Named"}: 1,
-}
-
 // readOnlyArgStart returns the index in site.Args of the first argument that
 // a call to a *gorm.DB method passes to a read-only parameter (see
 // readOnlyArgMethods). Every later argument is read-only too. It returns false
@@ -248,15 +238,24 @@ func readOnlyArgStart(site callsite.Site) (int, bool) {
 }
 
 // wrapperArgStart returns the index in site.Args of the first argument that a
-// call to a wrapper function wraps (see wrapperFuncs). It returns false when
-// site is not a call to such a function.
+// call to gorm.Expr or sql.Named wraps for a query, without reading it. Every
+// later argument is wrapped too. GORM binds a *gorm.DB inside the result as a
+// subquery, as if it were passed directly (#253, checked in
+// e2e/internal/subquery_wrapper_test.go). It returns false when site is not a
+// call to such a function.
 func wrapperArgStart(site callsite.Site) (int, bool) {
 	fn := site.Declared
 	if fn == nil || fn.Signature.Recv() != nil || fn.Object() == nil || fn.Object().Pkg() == nil {
 		return 0, false
 	}
-	first, ok := wrapperFuncs[[2]string{fn.Object().Pkg().Path(), fn.Object().Name()}]
-	return first, ok
+	switch pkg := fn.Object().Pkg(); fn.Object().Name() {
+	case "Expr":
+		return 1, typeutil.IsGormPackage(pkg)
+	case "Named":
+		return 1, pkg.Path() == "database/sql"
+	default:
+		return 0, false
+	}
 }
 
 // IsReadOnlyWrapperCall reports whether call, read as site, is a call to a
@@ -442,7 +441,7 @@ func isClauseExprAlloc(v ssa.Value) bool {
 		return false
 	}
 	obj := named.Obj()
-	return obj.Pkg() != nil && obj.Pkg().Path() == "gorm.io/gorm/clause" && obj.Name() == "Expr"
+	return typeutil.IsGormClausePackage(obj.Pkg()) && obj.Name() == "Expr"
 }
 
 // onlyStoredTo reports whether every use of the address addr stores into it.

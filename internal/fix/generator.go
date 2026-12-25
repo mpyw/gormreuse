@@ -307,7 +307,7 @@ func (g *Generator) Generate(v pollution.Violation) []analysis.SuggestedFix {
 
 	// PHASE 3: Write the Sessions, with a gorm import when they need one. Each
 	// fix carries its own import edit, so applying it alone compiles (#200).
-	edits = append(edits, g.sessionEdits(sites)...)
+	edits = append(edits, g.sessionEdits(typeutil.GormPackagePath(root.Type()), sites)...)
 
 	if len(edits) == 0 {
 		return nil
@@ -420,7 +420,7 @@ func (g *Generator) GenerateIsolation(v pollution.Violation) []analysis.Suggeste
 		edits = append(edits, analysis.TextEdit{Pos: arg.Pos(), End: arg.Pos(), NewText: []byte("(")})
 		site.prefix = ")"
 	}
-	edits = append(edits, g.sessionEdits([]sessionSite{site})...)
+	edits = append(edits, g.sessionEdits(typeutil.GormPackagePath(g.pass.TypesInfo.TypeOf(arg)), []sessionSite{site})...)
 	slices.SortFunc(edits, func(a, b analysis.TextEdit) int { return cmp.Compare(a.Pos, b.Pos) })
 	return []analysis.SuggestedFix{{Message: "Isolate the argument with Session", TextEdits: edits}}
 }

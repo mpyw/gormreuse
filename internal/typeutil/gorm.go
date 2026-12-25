@@ -8,7 +8,9 @@
 //
 // # Type Detection
 //
-// The IsGormDB function checks if a type is exactly *gorm.io/gorm.DB or gorm.io/gorm.DB.
+// The IsGormDB function checks if a type is exactly *gorm.io/gorm.DB or gorm.io/gorm.DB,
+// or the same type of a supported fork (see gormPkgPaths). In these comments
+// gorm stands for each of them.
 // Both are dangerous because gorm.DB contains *Statement which is shared on copy.
 // It uses exact package path matching to prevent false positives from
 // malicious packages like "evil.com/fake-gorm.io/gorm".
@@ -53,11 +55,21 @@ package typeutil
 import (
 	"go/types"
 	"slices"
+	"strings"
 )
 
+// gormPkgPaths are the import paths of gorm and of the forks whose *gorm.DB
+// the analyzer reads as gorm's. A fork belongs here only when its methods
+// share and clone the Statement as gorm's do, because one table classifies
+// the methods of all (see receiverUses). scripts/e2e_ormy.sh checks that for
+// ormy: it runs the tests of e2e/internal against it.
+var gormPkgPaths = []string{
+	"gorm.io/gorm",
+	"github.com/ormy-go/ormy",
+}
+
 const (
-	gormPkgPath = "gorm.io/gorm"
-	gormDBType  = "DB"
+	gormDBType = "DB"
 	// gormStatementType is the type of the Statement a *gorm.DB carries.
 	gormStatementType = "Statement"
 )
@@ -101,16 +113,41 @@ func HasGormDBResult(t types.Type) bool {
 	return false
 }
 
-// IsGormPackage reports whether pkg is exactly the gorm.io/gorm package.
+// GormPackagePath returns the import path of the package that declares t,
+// which is *gorm.DB or gorm.DB: gorm.io/gorm, or that of a fork (see
+// gormPkgPaths). It returns "" for any other type.
+func GormPackagePath(t types.Type) string {
+	if !IsGormDB(t) {
+		return ""
+	}
+	t = types.Unalias(t)
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	return t.(*types.Named).Obj().Pkg().Path()
+}
+
+// IsGormPackage reports whether pkg is exactly the gorm.io/gorm package, or
+// that of a fork (see gormPkgPaths).
 //
 // This is used to distinguish genuine gorm builtins (e.g. the package-level
 // gorm.Open function) from user-defined functions that merely share a name.
 // It uses exact path matching, consistent with isGormDBNamed.
 func IsGormPackage(pkg *types.Package) bool {
-	return pkg != nil && pkg.Path() == gormPkgPath
+	return pkg != nil && slices.Contains(gormPkgPaths, pkg.Path())
 }
 
-// ReachesGorm reports whether pkg is gorm.io/gorm or imports it, directly or
+// IsGormClausePackage reports whether pkg is exactly the clause package of
+// gorm, or of a fork (see gormPkgPaths).
+func IsGormClausePackage(pkg *types.Package) bool {
+	if pkg == nil {
+		return false
+	}
+	parent, ok := strings.CutSuffix(pkg.Path(), "/clause")
+	return ok && slices.Contains(gormPkgPaths, parent)
+}
+
+// ReachesGorm reports whether pkg is gorm or imports it, directly or
 // through other packages. Only then can a value in pkg hold a *gorm.DB: its
 // type would name gorm.DB, so the package that declares that type is among
 // the imports that the type information of pkg records.
@@ -140,18 +177,18 @@ func IsGormStatement(t types.Type) bool {
 	return isGormNamed(t, gormStatementType)
 }
 
-// isGormNamed reports whether t is the named type name of gorm.io/gorm.
+// isGormNamed reports whether t is the named type name of gorm (see
+// IsGormPackage).
 func isGormNamed(t types.Type, name string) bool {
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
 	}
 	obj := named.Obj()
-	if obj == nil || obj.Pkg() == nil {
+	if obj == nil {
 		return false
 	}
-	// Use exact match to prevent false positives from packages like "evil.com/fake-gorm.io/gorm"
-	return obj.Name() == name && obj.Pkg().Path() == gormPkgPath
+	return obj.Name() == name && IsGormPackage(obj.Pkg())
 }
 
 // =============================================================================

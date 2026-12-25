@@ -57,6 +57,15 @@ users.go:11:8: *gorm.DB reused: second branch from mutable root (root at users.g
 
 [GORM's guide on Method Chaining](https://gorm.io/docs/method_chaining.html#Reusability-and-Safety) documents this problem. GORM's Generics API (v1.30.0+) is a safer alternative. But many production codebases still use the Traditional API, and will keep it for years. gormreuse catches these bugs in such code.
 
+### Supported libraries
+
+| Library | Import path | Status |
+| --- | --- | --- |
+| [GORM](https://github.com/go-gorm/gorm) | `gorm.io/gorm` | Supported |
+| [ormy](https://github.com/ormy-go/ormy), a fork of GORM with the same API | `github.com/ormy-go/ormy` | Experimental until ormy 1.0, since a minor release of it may change the API |
+
+There is nothing to configure. One package may use both, such as during a move from one to the other. `-fix` writes the `Session` of the library that each value comes from. This README and the messages say `*gorm.DB` and `&gorm.Session{}` for both. In a file that imports ormy as `ormy`, read them as `*ormy.DB` and `&ormy.Session{}`.
+
 ### What it reports
 
 <table>
@@ -5925,6 +5934,7 @@ Develop on Go 1.27 or later. The main module and the E2E module (`e2e/internal`)
 | --- | --- |
 | `go test ./...` | Runs the analyzer tests in the main module |
 | `cd e2e/internal && go test ./...` | Runs the E2E tests. They check GORM's behavior against real GORM with sqlmock. This is a separate module |
+| `./scripts/e2e_ormy.sh` | Runs the same E2E tests against ormy, at the version that `e2e/ormy/go.mod` pins |
 | `GORMREUSE_UPDATE_GOLDEN=1 go test -run TestGoldenFiles .` | Rewrites the `.golden` and `.diff` fixtures after a change to detection or fixes. A plain `go test` only compares them |
 | `./test_all.sh` | Runs every check CI runs: declscope, the tests of both modules, a build, and golangci-lint on both modules. Install the tools with `mise install` |
 | `go build -o bin/gormreuse ./cmd/gormreuse` | Builds the command |

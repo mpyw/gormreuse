@@ -2,6 +2,14 @@
 
 These notes say what changes for users in each release, and what to do about it. The full commit list of each release is on [GitHub Releases](https://github.com/mpyw/gormreuse/releases). Releases up to 0.22.0 have their notes there only.
 
+## Unreleased
+
+### New diagnostics
+
+| Now reported | Example | What to do |
+| --- | --- | --- |
+| Reuse of a `*DB` of [ormy](https://github.com/ormy-go/ormy), a fork of gorm, in the same cases as for gorm. `-fix` writes a `Session` of ormy for it. Support is experimental until ormy 1.0. Code that uses only gorm gets the same reports as before | `q := db.Where("x"); q.Find(&a); q.Find(&b)` with `db *ormy.DB` | Fix it as for gorm. The messages say `*gorm.DB` and `&gorm.Session{}` for ormy too |
+
 ## 0.25.3 (2026-12-25)
 
 ### New diagnostics
