@@ -383,6 +383,7 @@ func (g *Generator) mergeUsesConflict(phi *ssa.Phi, refs []ssa.Instruction) bool
 	// A path comes to a use in one block and goes on from another when the use
 	// is a Phi: it uses the value on the edge between the two.
 	type place struct {
+		ref      ssa.Instruction
 		in, out  *ssa.BasicBlock
 		reads    bool
 		deferred bool // It runs when the function returns, after any read
@@ -392,7 +393,7 @@ func (g *Generator) mergeUsesConflict(phi *ssa.Phi, refs []ssa.Instruction) bool
 		if merge, ok := ref.(*ssa.Phi); ok {
 			for i, edge := range merge.Edges {
 				if edge == ssa.Value(phi) {
-					places = append(places, place{in: merge.Block().Preds[i], out: merge.Block()})
+					places = append(places, place{ref: ref, in: merge.Block().Preds[i], out: merge.Block()})
 				}
 			}
 			continue
@@ -402,18 +403,63 @@ func (g *Generator) mergeUsesConflict(phi *ssa.Phi, refs []ssa.Instruction) bool
 			return true
 		}
 		_, deferred := ref.(*ssa.Defer)
-		places = append(places, place{ref.Block(), ref.Block(), reads, deferred})
+		places = append(places, place{ref, ref.Block(), ref.Block(), reads, deferred})
 	}
 	then := func(a, b place) bool {
 		// The edge back to phi's block ends the value.
 		if a.reads || a.deferred && b.reads || a.in != a.out && a.out == def {
 			return false
 		}
-		return g.cfg.CanReachAvoiding(a.out, b.in, def)
+		if g.cfg.CanReachAvoiding(a.out, b.in, def) {
+			return true
+		}
+		// The checker takes the uses of the merged value for uses of phi's, also
+		// on a path that merges another value: in `if c { q.Find(&us); q =
+		// other }; q.Count(&n)` it reports the Count. A use whose result is
+		// merged there too, as in q = q.Where("a"), is an assignment to it.
+		merge, ok := b.ref.(*ssa.Phi)
+		return ok && a.in == a.out && b.out != def && !g.mergeTakes(merge, a.ref) && g.cfg.CanReachAvoiding(a.out, b.out, def)
 	}
 	for i, a := range places {
 		if slices.ContainsFunc(places[i+1:], func(b place) bool { return then(a, b) || then(b, a) }) {
 			return true
+		}
+	}
+	return false
+}
+
+// mergeTakes reports whether merge takes the result of ref, a call, or of a
+// chain of *gorm.DB methods on it, directly or through other Phis.
+func (g *Generator) mergeTakes(merge *ssa.Phi, ref ssa.Instruction) bool {
+	call, ok := ref.(*ssa.Call)
+	if !ok {
+		return false
+	}
+	seen := map[ssa.Value]bool{call: true}
+	work := []ssa.Value{call}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, user := range *v.Referrers() {
+			effort.Step()
+			var next ssa.Value
+			switch user := user.(type) {
+			case *ssa.Phi:
+				if user == merge {
+					return true
+				}
+				next = user
+			case *ssa.Extract:
+				next = user
+			case *ssa.Call:
+				if site := g.tracer.Site(user); site.IsGormMethod() && site.Recv == v {
+					next = user
+				}
+			}
+			if next != nil && !seen[next] {
+				seen[next] = true
+				work = append(work, next)
+			}
 		}
 	}
 	return false

@@ -2539,7 +2539,7 @@ Fixtures: `testdata/src/converge/merged_one_pass.go` holds the local roots, each
 **Reads that no value gets twice (#453).** A value that merges with the root needs a fix only when two uses on one path may read it. Counting more gave a Session that nothing needed. For a parameter it gave a directive, which the next run reported redundant. Three rules decide:
 
 - **A captured variable.** `mergedStoreReachOf` follows the paths from a store up to the next stores. In `db = db.Where("a"); func() { db.First(&u) }(); db.Count(&n)` it finds no read of the parameter. A closure that is only called reads the variable at its calls. Any other may run at any time after its creation. The tracer reads a captured variable by the same rule (`closureObservedStores`).
-- **A Phi.** `mergeUsesConflict` asks whether one use can come after the other without a new value of the Phi. Two branches of an `if` do not conflict. A Phi uses the value on an edge, not in the block before it.
+- **A Phi.** `mergeUsesConflict` asks whether one use can come after the other without a new value of the Phi. Two branches of an `if` do not conflict. A Phi uses the value on an edge, not in the block before it. The checker does not see that a variable is replaced after a query in a branch, so such a query and the merge after it do conflict. Without that, a report was left for a second run. `TestLeanFix` found it.
 - **A use that changes nothing.** `Session`, `Transaction` or a pure function before another use is no reuse (`mergeUseReads`).
 
 `mergedParamFixes` skips a parameter whose function is declared `immutable-param` already. Before, each run added one more directive. `testdata/src/converge/fix_captured_param.go` and `testdata/src/gormreuse/fix_declared_merge.go` hold the cases.

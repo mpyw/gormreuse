@@ -52,3 +52,20 @@ func capturedOnExclusiveBranches(db *gorm.DB, c func() bool) {
 		capturedHand(db) // want `\*gorm\.DB reused: second branch from mutable root`
 	}
 }
+
+// capturedReplacedAfterQuery: the checker takes the last query for a second use
+// of the value that the Count in the branch reads, so that value needs a
+// Session in the same run.
+func capturedReplacedAfterQuery(db *gorm.DB, c bool) {
+	db = db.Session(&gorm.Session{})
+	q := db.Where("a")
+	q.Count(nil)
+	if c {
+		q = db.Where("b")
+	}
+	if c {
+		q.Count(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+		q = db.Where("c")
+	}
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+}
