@@ -2,6 +2,26 @@
 
 These notes say what changes for users in each release, and what to do about it. The full commit list of each release is on [GitHub Releases](https://github.com/mpyw/gormreuse/releases). Releases up to 0.22.0 have their notes there only.
 
+## 0.25.3 (2026-12-25)
+
+### New diagnostics
+
+| Now reported | Example | What to do |
+| --- | --- | --- |
+| A mutable `*gorm.DB` passed to an `//gormreuse:immutable-param` function that reuses the parameter only inside a closure (#453) | `f(db.Where("x"))` | Pass an isolated value: `f(db.Where("x").Session(&gorm.Session{}))`. `-fix` does it |
+
+### Fixed
+
+| Was wrong | Now |
+| --- | --- |
+| The `immutable-param` directive of such a function was reported as redundant. `-fix` added the directive and deleted it in turn, forever (#453) | It counts as needed |
+| `-fix` added one more `immutable-param` directive to a function that has one, on every run, when the parameter is reassigned in a loop or an `if` (#453) | It adds none |
+| `-fix` added a `Session` or a directive that nothing needs, when a variable is replaced before it is read again, or read on two branches of one `if` (#453) | It leaves them out. The ones already in your code stay, and do no harm |
+
+### Known issue
+
+A statement that may read several mutable values is reported for the first one only. After you fix that one, a report of the next can show up, and `-fix` can need three runs (#454).
+
 ## 0.25.2 (2026-12-25)
 
 ### New diagnostics
