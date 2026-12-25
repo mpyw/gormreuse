@@ -46,24 +46,6 @@ structure Report where
   src : Option Nat := none
   deriving DecidableEq, Repr
 
-/-- The rules of the analyzer that `Guards.lean` takes away one at a time. The
-analyzer has all of them: `Guards.all`. -/
-structure Guards where
-  /-- A `//gormreuse:pure` function is trusted only after the validator reads
-  its body (`Validator`, `PureVerdicts.HasFailed`). -/
-  purity : Bool := true
-  /-- A `*gorm.DB` handed to code that may change it is a branch of its roots
-  (`handleArgs`, `pollutionsource`). -/
-  pollution : Bool := true
-  /-- The caller of an `immutable-param` function that needs it must pass an
-  isolated value (`checksImmutableParamArg`). -/
-  contract : Bool := true
-  /-- A `Session` or `Debug` copy reads the Statement of the root it was made
-  from (`recordCallAliasUses`). -/
-  alias : Bool := true
-
-def Guards.all : Guards := {}
-
 /-- The arms that two entries are in cannot both be taken. -/
 def exclusive (p q : List (Nat × Bool)) : Bool :=
   p.any fun a => q.any fun b => a.1 == b.1 && a.2 != b.2
@@ -120,10 +102,9 @@ structure Ctx where
   params : List Val
   /-- `isMutableParam` -/
   mutableParams : Bool
-  g : Guards := Guards.all
 
-def Prog.ctx (p : Prog) (g : Guards := Guards.all) : Ctx :=
-  ⟨p.entries, p.params, !p.immutableParam, g⟩
+def Prog.ctx (p : Prog) : Ctx :=
+  ⟨p.entries, p.params, !p.immutableParam⟩
 
 def Entry.dst : Entry → Option Val
   | ⟨.call c, _, _, _⟩ => some c.dst
@@ -310,9 +291,7 @@ def branchUse (roots : List Val) (u : Use) (assigns : Val → Bool)
 
 /-- `recordCallAliasUses`. -/
 def Ctx.recordAlias (x : Ctx) (v : Val) (u : Use) (t : Trk) : Trk :=
-  if x.g.alias then
-    { t with alias := t.alias ++ (x.aliasedRoots v).map fun (r, copyPos) => (r, copyPos, u) }
-  else t
+  { t with alias := t.alias ++ (x.aliasedRoots v).map fun (r, copyPos) => (r, copyPos, u) }
 
 /-- `handleReceiver`, for a call of a method of `*gorm.DB`. -/
 def Ctx.handleCall (x : Ctx) (c : Call) (e : Entry) (t : Trk) : Trk :=
@@ -349,19 +328,19 @@ def Callee.valid (c : Callee) : Bool := c.pollutions.isEmpty
 
 /-- `IsPureFunction`: a pure function is trusted when the validator did not
 fail it. -/
-def Callee.trusted (g : Guards) (c : Callee) : Bool := c.pure && (!g.purity || c.valid)
+def Callee.trusted (c : Callee) : Bool := c.pure && c.valid
 
 /-- What `handleArgs` records after the alias use: for a function that is not
 trusted, the `immutable-param` contract, and a polluting use. -/
 def Ctx.handleHandRest (x : Ctx) (id : Nat) (src : Val) (c : Callee) (needs : Bool) (u : Use)
     (t : Trk) : Trk :=
-  if c.trusted x.g then t
+  if c.trusted then t
   else match x.mutableRoots src with
     | [] => t
     | roots =>
-      let t := if x.g.contract && needs && (x.rootOf x.fuel src).isSome
+      let t := if needs && (x.rootOf x.fuel src).isSome
         then { t with found := t.found ++ [⟨.contract, id, none, none⟩] } else t
-      if x.g.pollution then branchUse roots u (fun _ => false) t else t
+      branchUse roots u (fun _ => false) t
 
 /-- `handleArgs`, for the `*gorm.DB` argument of a call of a function that is
 not a gorm method. `needs` is whether the function `needsImmutableParam`. A
@@ -425,26 +404,26 @@ def Ctx.analyze (x : Ctx) (needs : Callee → Bool) : List Report :=
   all.foldl (fun acc r =>
     if acc.any (fun r' => r'.kind == r.kind && r'.id == r.id) then acc else acc ++ [r]) []
 
-def Prog.analyze (g : Guards) (p : Prog) (needs : Callee → Bool) : List Report :=
-  (p.ctx g).analyze needs
+def Prog.analyze (p : Prog) (needs : Callee → Bool) : List Report :=
+  p.ctx.analyze needs
 
 /-- `computeNeedsImmutableParam`: an `immutable-param` function that, with its
 parameter taken as mutable, reuses it. A trusted pure function is excluded. -/
-def Callee.needs (g : Guards) (c : Callee) : Bool :=
-  c.immutableParam && !c.trusted g &&
-    ({ c.prog with immutableParam := false }.analyze g (fun _ => false)).any fun r =>
+def Callee.needs (c : Callee) : Bool :=
+  c.immutableParam && !c.trusted &&
+    ({ c.prog with immutableParam := false }.analyze (fun _ => false)).any fun r =>
       r.kind == Kind.reuse && r.root == some 0
 
 /-- `reportRedundantImmutableParam`: the directive suppresses nothing. -/
-def Callee.redundant (g : Guards) (c : Callee) : Bool :=
-  c.immutableParam && !c.pure && !c.needs g
+def Callee.redundant (c : Callee) : Bool :=
+  c.immutableParam && !c.pure && !c.needs
 
 /-- What the analyzer says of a function that is not a gorm method, besides
 its body: it is impure (`Validator.checkCallPollution`), or its directive is
 redundant. -/
-def Callee.reports (g : Guards) (c : Callee) : List Report :=
+def Callee.reports (c : Callee) : List Report :=
   (if c.pure then c.pollutions.map fun k => ⟨.pure, k.id, none, none⟩ else [])
-    ++ (if c.redundant g then [⟨.redundant, c.id, none, none⟩] else [])
+    ++ (if c.redundant then [⟨.redundant, c.id, none, none⟩] else [])
 
 /-- The functions that the body calls and the analyzer sees into. -/
 def Prog.callees (p : Prog) : List Callee :=
@@ -453,13 +432,10 @@ def Prog.callees (p : Prog) : List Callee :=
     | .hand _ _ c => if c.kind == .fn then some c else none
     | _ => none
 
-/-- Everything the analyzer reports for a program, with the rules of `g`: the
-function, and each function it calls. -/
-def Prog.verdictWith (g : Guards) (p : Prog) : List Report :=
-  p.analyze g (Callee.needs g) ++
-    p.callees.flatMap fun c => c.prog.analyze g (fun _ => false) ++ c.reports g
-
-/-- The analyzer. -/
-def Prog.verdict (p : Prog) : List Report := p.verdictWith Guards.all
+/-- Everything the analyzer reports for a program: the function, and each
+function it calls. -/
+def Prog.verdict (p : Prog) : List Report :=
+  p.analyze (Callee.needs) ++
+    p.callees.flatMap fun c => c.prog.analyze (fun _ => false) ++ c.reports
 
 end GormReuse.Reuse

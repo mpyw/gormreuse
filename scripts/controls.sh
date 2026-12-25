@@ -245,9 +245,8 @@ control "every method is promoted" internal/typeutil/gorm_lean_test.go \
     's/len\(sel\.Index\(\)\) > 1/len(sel.Index()) > 0/' \
     $method_classes
 
-# The Lean side. The proofs pin the classes of the methods of "Detection
-# model", and gorm's own bodies, so a bug in the others, or in a citation, is
-# the differential test's to find.
+# The Lean side: a bug in a method's body, or in a citation, that no proof
+# reads.
 control --lean "the Lean model cites another line of gorm" proof/GormReuse/Gorm/Methods.lean \
     's/⟨"Where", "chainable_api\.go", 207,/⟨"Where", "chainable_api.go", 208,/' \
     $method_classes
@@ -260,6 +259,23 @@ control --lean "Row returns a *gorm.DB in the Lean model" proof/GormReuse/Gorm/M
 control --lean "the Lean model lacks Pluck" proof/GormReuse/Gorm/Methods.lean \
     's/  ⟨"Pluck", "finisher_api\.go", 571, \[\.chainCall 1 true\]⟩,\n//' \
     $method_classes
+
+# The port of gorm against gorm, run on generated calls. Each bug leaves every
+# class and every proof as it is, so only the run finds it.
+gorm_runtime="go -C e2e/internal test -tags leanmodel -count=1 -run TestRuntimeAgreesWithLean ."
+
+control --lean "WithContext(nil) has a Statement of its own in the Lean model" proof/GormReuse/Gorm/Methods.lean \
+    's/\.sessionCall \{ ctx := false \}/.sessionCall { ctx := true }/' \
+    $gorm_runtime
+control --lean "Debug is a plain Session in the Lean model" proof/GormReuse/Gorm/Methods.lean \
+    's/\[\.debugCall\]/[.sessionCall {}]/' \
+    $gorm_runtime
+control --lean "Rollback always succeeds in the Lean model" proof/GormReuse/Gorm/Methods.lean \
+    's/(⟨"Rollback", [^\n]*)\.endTxCall false\]/$1.endTxCall true]/' \
+    $gorm_runtime
+control "the runtime test reads no Statement" e2e/internal/runtime_lean_test.go \
+    's/return o\.Statement == st \}/return o == db }/' \
+    $gorm_runtime
 
 # The reuse verdict. The Go test sends generated programs, as Go source, to the
 # analyzer and, as JSON, to the Lean model, and holds the two to the same
@@ -288,8 +304,21 @@ control "a source reaches a target on another arm" internal/ssa/pollution/tracke
     's/if t\.reaches\(root, src, target\) \{\n(\s+t\.addViolationWithContext)/if true {\n$1/' \
     $reuse_verdict
 
-# The Lean side. Verdict.lean is pinned by the counterexamples of Guards.lean
-# and by the proofs of Origin.lean, so a bug that still builds is one in a rule
+# The rules that look like details, each taken out.
+control "a pure function is trusted unread" internal/ssa/tracer/pure.go \
+    's/if t\.pure\.HasFailed\(fn\) \{/if t.pure.HasFailed(fn) \&\& false {/' \
+    $reuse_verdict
+control "a hand-off is no branch" internal/ssa/handler/call.go \
+    's/u\.branch\(roots, [^\n]*Direct: u\.direct\(gormArg, roots\)\}, assigns\)/_ = assigns/' \
+    $reuse_verdict
+control "the caller of an immutable-param function is not held to it" internal/ssa/handler/call.go \
+    's/if checksImmutableParamArg\(site, i, ctx\) \{/if checksImmutableParamArg(site, i, ctx) \&\& false {/' \
+    $reuse_verdict
+control "a Session or Debug copy is no read of its root" internal/ssa/handler/call.go \
+    's/(ctx\.RootTracer\.FindAliasedRoots\(v, ctx\.LoopInfo\)) \{/$1\[:0] {/' \
+    $reuse_verdict
+
+# The Lean side. Verdict.lean is pinned by the proofs of Origin.lean, so a bug that still builds is one in a rule
 # that no proof reads, and the differential test is what finds it.
 control --lean "the Lean model takes NewDB for sharing" proof/GormReuse/Reuse/Verdict.lean \
     's/\n\s+\|\| l\.newDB == \.t//' \

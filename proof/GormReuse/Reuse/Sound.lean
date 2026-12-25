@@ -108,8 +108,8 @@ theorem endTx_env (s : State) (dst src : Nat) (ok : Bool) :
 time: the same `*gorm.DB`, which is `clone == 0` at the end of the run, and
 written before `P`. A `Phi` is the one place where a run chooses, and
 `PhiCovers` says it chooses an edge. -/
-theorem exact_env (R : Run p init) (g : Guards) {σ : Nat → Bool} :
-    ∀ n v r P, (p.ctx g).exact n v r = true →
+theorem exact_env (R : Run p init) {σ : Nat → Bool} :
+    ∀ n v r P, p.ctx.exact n v r = true →
       (v ∈ p.params ∨ ∃ d ∈ p.trace σ, d.op.dst = some v ∧ d.pos < P) →
       (Run.fin p init σ).env v = (Run.fin p init σ).env r
         ∧ ((Run.fin p init σ).heap.dbs ((Run.fin p init σ).env r)).clone = .zero
@@ -120,19 +120,19 @@ theorem exact_env (R : Run p init) (g : Guards) {σ : Nat → Bool} :
   | succ n ih =>
     intro v r P h hav
     unfold Ctx.exact at h
-    by_cases hp : (p.ctx g).params.contains v = true
+    by_cases hp : p.ctx.params.contains v = true
     · simp only [hp, ite_true, Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨_, rfl⟩ := h
       have hpm : v ∈ p.params := by simpa [Prog.ctx] using hp
       exact ⟨rfl, param_zero R σ hpm, Or.inl hpm⟩
-    · have hp' : (p.ctx g).params.contains v = false := by simpa using hp
+    · have hp' : p.ctx.params.contains v = false := by simpa using hp
       simp only [hp', Bool.false_eq_true, ite_false] at h
       have hvn : v ∉ p.params := by simpa [Prog.ctx] using hp
       obtain ⟨d, hdt, hdd, hdp⟩ : ∃ d ∈ p.trace σ, d.op.dst = some v ∧ d.pos < P := by
         rcases hav with h | h
         · exact absurd h hvn
         · exact h
-      cases hdef : (p.ctx g).defOf v with
+      cases hdef : p.ctx.defOf v with
       | none => simp [hdef] at h
       | some e =>
         simp only [hdef] at h
@@ -187,7 +187,7 @@ theorem exact_env (R : Run p init) (g : Guards) {σ : Nat → Bool} :
           have hx₀c : Consistent σ x₀.2 = true := by simpa using List.find?_some hx₀
           have hpick : pick σ edges = x₀.1 := by simp [pick, hx₀]
           have hav0 := read_avail R het (x := x₀) (by simp [Entry.reads_phi hop, hx₀mem]) hx₀c
-          have hex : (p.ctx g).exact n x₀.1 r = true :=
+          have hex : p.ctx.exact n x₀.1 r = true :=
             hall x₀.1 (List.mem_map.2 ⟨x₀, hx₀mem, rfl⟩)
           obtain ⟨hF, hZ, hRdy⟩ := ih x₀.1 r d.pos hex hav0
           have hddv : dd = v := by simpa [hop, Op.dst] using hedst
@@ -243,12 +243,12 @@ theorem exists_sigma {a b : List (Nat × Bool)} (ha : ¬ exclusive a a = true)
 /-- Two statements of one run, the first a chain method and the second any
 use, on values that the tracer finds one root for. Then, when the second runs,
 the Statement that its operand holds has the clause that the first wrote. -/
-theorem uses_share (R : Run p init) (g : Guards) {σ : Nat → Bool} {es et : Entry} {cs : Call}
+theorem uses_share (R : Run p init) {σ : Nat → Bool} {es et : Entry} {cs : Call}
     {k : Clause} {ret : Bool} {vt r : Val}
     (hes : es.op = .call cs) (hk : cs.body = .chainCall k ret)
     (hs : es ∈ p.trace σ) (ht : et ∈ p.trace σ) (hlt : es.pos < et.pos)
-    (hexs : (p.ctx g).exact (p.ctx g).fuel cs.recv r = true)
-    (hvt : et.operand = some vt) (hext : (p.ctx g).exact (p.ctx g).fuel vt r = true) :
+    (hexs : p.ctx.exact p.ctx.fuel cs.recv r = true)
+    (hvt : et.operand = some vt) (hext : p.ctx.exact p.ctx.fuel vt r = true) :
     ∀ A B, p.trace σ = A ++ et :: B →
       k ∈ (exec σ init A).heap.clausesOf ((exec σ init A).env vt) := by
   intro A B hsplit
@@ -267,8 +267,8 @@ theorem uses_share (R : Run p init) (g : Guards) {σ : Nat → Bool} {es et : En
     (mem_trace.1 hs).2
   have hav_t := read_avail R ht (x := (vt, et.path)) (Entry.operand_reads hvt)
     (mem_trace.1 ht).2
-  obtain ⟨hFs, hZ, _⟩ := exact_env R g _ _ _ es.pos hexs hav_s
-  obtain ⟨hFt, _, _⟩ := exact_env R g _ _ _ et.pos hext hav_t
+  obtain ⟨hFs, hZ, _⟩ := exact_env R _ _ _ es.pos hexs hav_s
+  obtain ⟨hFt, _, _⟩ := exact_env R _ _ _ et.pos hext hav_t
   -- the state before the first statement
   have hP := prefix_props R (σ := σ) (A := A₁) (B := es :: (M ++ et :: B)) hsplit_s
   have hS : (exec σ init A₁).env cs.recv = (Run.fin p init σ).env cs.recv :=
@@ -320,12 +320,12 @@ Nothing here says the analyzer misses nothing. The other direction, that a
 program it accepts never reuses a mutable root, is not proved. It needs the
 loops, closures and callbacks that the model leaves out. This theorem does not
 use the effect of any call. -/
-theorem reuse_real (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid : Nat}
-    (hrep : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse)
+theorem reuse_real (needs : Callee → Bool) {rep : Report} {r sid : Nat}
+    (hrep : rep ∈ p.analyze needs) (hk : rep.kind = Kind.reuse)
     (hr : rep.root = some r) (hs : rep.src = some sid)
     (hexact : ∀ e ∈ p.entries, (e.uid = some rep.id ∨ e.uid = some sid) →
-      ∀ v, e.operand = some v → ∀ r' ∈ (p.ctx g).mutableRoots v,
-        (p.ctx g).exact (p.ctx g).fuel v r' = true)
+      ∀ v, e.operand = some v → ∀ r' ∈ p.ctx.mutableRoots v,
+        p.ctx.exact p.ctx.fuel v r' = true)
     (writer : ∀ e ∈ p.entries, e.uid = some sid → ∃ c k ret, e.op = .call c ∧ c.body = .chainCall k ret)
     (hwf : p.WellFormed) :
     ∃ es ∈ p.entries, ∃ et ∈ p.entries, ∃ c k ret vt, es.uid = some sid ∧ et.uid = some rep.id
@@ -333,10 +333,10 @@ theorem reuse_real (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid 
       ∧ ∃ σ : Nat → Bool, Consistent σ es.path = true ∧ Consistent σ et.path = true
         ∧ ∀ init, Run p init → ∀ A B, p.trace σ = A ++ et :: B →
           k ∈ (exec σ init A).heap.clausesOf ((exec σ init A).env vt) := by
-  rcases Prog.reuse_origin p g needs hrep hk with hf | ⟨es, hes, et, het, vs, vt, r', sid', a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩
+  rcases Prog.reuse_origin p needs hrep hk with hf | ⟨es, hes, et, het, vs, vt, r', sid', a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩
   · exfalso
     obtain ⟨e, he, v, r', hv, huid, hroot, hdrop⟩ := hf
-    cases hm : (p.ctx g).mutableRoots v with
+    cases hm : p.ctx.mutableRoots v with
     | nil => simp [hm] at hdrop
     | cons r0 rest =>
       have h0 := hexact e he (Or.inl huid) v hv r0 (by simp [hm])
@@ -367,7 +367,7 @@ theorem reuse_real (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid 
     obtain ⟨σ, hcs, hct⟩ := hσ
     refine ⟨es, hes, et, het, c, k, ret, vt, a3, a4, hop, hbody, a2, σ, hcs, hct, ?_⟩
     intro init R A B hsplit
-    exact uses_share R g hop hbody (mem_trace.2 ⟨hes, hcs⟩) (mem_trace.2 ⟨het, hct⟩) a9
+    exact uses_share R hop hbody (mem_trace.2 ⟨hes, hcs⟩) (mem_trace.2 ⟨het, hct⟩) a9
       hexs a2 hext A B hsplit
 
 /-! ### The hypotheses, as a check -/
@@ -376,11 +376,11 @@ theorem reuse_real (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid 
 is exact for the operands of the two statements, and the first is a chain
 method. `grmodel` answers it, and `lean_reuse_test.go` counts the generated
 reports that it holds for. -/
-def Prog.certifies (p : Prog) (g : Guards) (rep : Report) : Bool :=
+def Prog.certifies (p : Prog) (rep : Report) : Bool :=
   match rep.src with
   | none => false
   | some sid =>
-    let x := p.ctx g
+    let x := p.ctx
     p.entries.all (fun e => !(e.uid == some rep.id || e.uid == some sid) ||
         match e.operand with
         | none => true
@@ -392,11 +392,11 @@ def Prog.certifies (p : Prog) (g : Guards) (rep : Report) : Bool :=
           | _ => false
         | _ => false)
 
-theorem Prog.certifies_sound {g : Guards} {rep : Report} {sid : Nat} (h : p.certifies g rep = true)
+theorem Prog.certifies_sound {rep : Report} {sid : Nat} (h : p.certifies rep = true)
     (hs : rep.src = some sid) :
     (∀ e ∈ p.entries, (e.uid = some rep.id ∨ e.uid = some sid) →
-      ∀ v, e.operand = some v → ∀ r' ∈ (p.ctx g).mutableRoots v,
-        (p.ctx g).exact (p.ctx g).fuel v r' = true)
+      ∀ v, e.operand = some v → ∀ r' ∈ p.ctx.mutableRoots v,
+        p.ctx.exact p.ctx.fuel v r' = true)
     ∧ (∀ e ∈ p.entries, e.uid = some sid →
       ∃ c k ret, e.op = .call c ∧ c.body = .chainCall k ret) := by
   simp only [Prog.certifies, hs, Bool.and_eq_true, List.all_eq_true] at h
@@ -421,16 +421,16 @@ theorem Prog.certifies_sound {g : Guards} {rep : Report} {sid : Nat} (h : p.cert
 answers: `wf` for `WellFormed`, `certifies` for exactness and the chain
 method. A run is still `Run`: the control flow reaches each join
 (`PhiCovers`), and the program starts on a state of the model. -/
-theorem reuse_real_checked (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid : Nat}
-    (hrep : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse)
+theorem reuse_real_checked (needs : Callee → Bool) {rep : Report} {r sid : Nat}
+    (hrep : rep ∈ p.analyze needs) (hk : rep.kind = Kind.reuse)
     (hr : rep.root = some r) (hs : rep.src = some sid)
-    (hwf : p.wf = true) (hcert : p.certifies g rep = true) :
+    (hwf : p.wf = true) (hcert : p.certifies rep = true) :
     ∃ es ∈ p.entries, ∃ et ∈ p.entries, ∃ c k ret vt, es.uid = some sid ∧ et.uid = some rep.id
       ∧ es.op = .call c ∧ c.body = .chainCall k ret ∧ et.operand = some vt
       ∧ ∃ σ : Nat → Bool, Consistent σ es.path = true ∧ Consistent σ et.path = true
         ∧ ∀ init, Run p init → ∀ A B, p.trace σ = A ++ et :: B →
           k ∈ (exec σ init A).heap.clausesOf ((exec σ init A).env vt) := by
   obtain ⟨hx, hw⟩ := Prog.certifies_sound hcert hs
-  exact reuse_real g needs hrep hk hr hs hx hw (Prog.wf_sound hwf)
+  exact reuse_real needs hrep hk hr hs hx hw (Prog.wf_sound hwf)
 
 end GormReuse.Reuse

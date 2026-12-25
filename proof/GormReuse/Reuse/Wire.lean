@@ -150,10 +150,6 @@ def Report.toJson (r : Report) : Json :=
   | some v => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("root", v)]
   | none => Json.mkObj [("kind", r.kind.name), ("id", r.id)]
 
-def Guards.ofJson (j : Json) : Guards :=
-  { purity := !(optField j "noPurity").isSome, pollution := !(optField j "noPollution").isSome,
-    contract := !(optField j "noContract").isSome, alias := !(optField j "noAlias").isSome }
-
 /-- What the theorems need of a program, as the test checks it: the shape
 (`wf`, `WellFormed`), that every join is reached by one of its edges (`cover`,
 `PhiCovers`), and for the reports of `reuse` kind, how many of them the
@@ -161,10 +157,10 @@ hypotheses of `reuse_real_checked` hold for (`certified`). The function and
 each function it calls are checked. -/
 def Prog.check (p : Prog) : Json :=
   let progs : List (Prog × (Callee → Bool)) :=
-    (p, Callee.needs Guards.all) :: p.callees.map fun c => (c.prog, fun _ => false)
+    (p, Callee.needs) :: p.callees.map fun c => (c.prog, fun _ => false)
   let reuse := progs.flatMap fun (q, needs) =>
-    ((q.analyze Guards.all needs).filter fun r => r.kind == Kind.reuse).map
-      fun r => q.certifies Guards.all r
+    ((q.analyze needs).filter fun r => r.kind == Kind.reuse).map
+      fun r => q.certifies r
   Json.mkObj [("wf", Json.bool (progs.all (·.1.wf))), ("cover", Json.bool (progs.all (·.1.coverB))),
     ("reuse", reuse.length), ("certified", (reuse.filter id).length)]
 

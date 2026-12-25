@@ -91,10 +91,6 @@ theorem debug_sound {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd) :
   have := session_sound hw1 hr ({} : Session)
   exact (show h.Sound (getInstance h a).1 (getInstance h a).2 from ⟨hw1, hn, hr⟩).then this
 
-theorem withContext_sound {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd) (ctx : Bool) :
-    h.Sound (withContext h a ctx).1 (withContext h a ctx).2 :=
-  session_sound hw ha _
-
 theorem openDB_sound {h : Heap} (hw : h.Wf) : h.Sound (openDB h).1 (openDB h).2 := by
   have w1 := Heap.addStmt_wf hw (s := ⟨[], [], .pool, true⟩) rfl
   have w2 := Heap.addDB_wf w1 (d := ⟨h.ns, .one, false⟩) (by simp [Heap.addStmt])

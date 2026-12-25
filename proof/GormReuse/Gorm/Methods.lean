@@ -1,4 +1,4 @@
-import GormReuse.Gorm.Witness
+import GormReuse.Gorm.Runtime
 
 /-!
 # The methods of `*gorm.DB`, and the class that the port gives each
@@ -38,7 +38,12 @@ def sessionConfigs : List Session :=
   [false, true].flatMap fun prepareStmt =>
   [false, true].map fun skipHooks => { newDB, initialized, ctx, prepareStmt, skipHooks }
 
-/-- `tx = db.getInstance()`, a write to `tx.Statement`, and `return tx`: chainable_api.go, and the finishers that run a query on `tx` (finisher_api.go) or on a chain method's result. `First`, `Take`, `Last`, `FirstOrInit` and `FindInBatches` start with `db.Limit(1)` or `db.Order(...)`, and `Joins` with `joins(db, ...)`, which start with `db.getInstance()` too. `Set` and `InstanceSet` write `Statement.Settings` (gorm.go:376-381, 388-393). -/
+/-- `tx = db.getInstance()`, a write to `tx.Statement`, and `return tx`: chainable_api.go, and the finishers that run a query on `tx` (finisher_api.go) or on a chain method's result. `First`, `Take`, `Last`, `FirstOrInit` and `FindInBatches` start with `db.Limit(1)` or `db.Order(...)`, and `Joins` with `joins(db, ...)`, which start with `db.getInstance()` too. `Set` and `InstanceSet` write `Statement.Settings` (gorm.go:376-381, 388-393).
+
+`Save` of a row that has its primary key runs the update on
+`tx.Session(&Session{Initialized: true})` and returns that
+(finisher_api.go:88-128): a `clone == 0` handle on a copy. The port takes the
+result for the receiver's instance, as the analyzer does. -/
 def chainReturning : List Method := [
   ⟨"Model", "chainable_api.go", 18, [.chainCall 1 true]⟩,
   ⟨"Clauses", "chainable_api.go", 38, [.chainCall 1 true]⟩,
@@ -227,46 +232,6 @@ def returnsInstance (bodies : List Body) : Bool :=
 def classOfName (name : String) : Option Class :=
   (Method.find? name).map (classify ·.bodies)
 
-/-! ### What the classes say, for every heap -/
-
-theorem methods_names_nodup : (methods.map (·.name)).Nodup := by
-  decide +kernel
-
-/-- "Detection model", the first row: `Session`, `WithContext`, `Debug`, `Open`
-and `Begin` are read-only uses of the receiver that return a new instance. -/
-theorem detection_immutable_returning :
-    ["Session", "WithContext", "Debug", "Open", "Begin"].map classOfName
-      = List.replicate 5 (some .immutableReturning) := by
-  decide +kernel
-
-/-- The second row: `Transaction` and `ToSQL` read the receiver and return no
-instance. -/
-theorem detection_other_reads :
-    ["Transaction", "ToSQL"].map classOfName = List.replicate 2 (some .read) := by
-  decide +kernel
-
-/-- The third row: `AddError`, `DB`, `Get`, `InstanceGet` and `Callback` touch
-no clause. -/
-theorem detection_state_only :
-    ["AddError", "DB", "Get", "InstanceGet", "Callback"].map classOfName
-      = List.replicate 5 (some .stateOnly) := by
-  decide +kernel
-
-/-- `Commit` and `Rollback` touch no clause either, and return the receiver
-(#375). -/
-theorem detection_state_only_self :
-    ["Commit", "Rollback"].map classOfName = List.replicate 2 (some .stateOnlySelf) := by
-  decide +kernel
-
-/-- The last row: a chain method, a finisher, and the methods that hand the
-receiver on, are branches. -/
-theorem detection_branch :
-    ["Where", "Order", "Limit", "Find", "Count", "Create", "First", "Model", "Migrator",
-      "AutoMigrate", "Association", "Connection", "Rows", "SavePoint", "RollbackTo", "Use",
-      "SetupJoinTable", "ScanRows"].map classOfName
-      = List.replicate 18 (some .branch) := by
-  decide +kernel
-
 /-! ### From the probes to every heap -/
 
 /-- A method that the probes do not class as a branch has no body that can
@@ -291,7 +256,7 @@ theorem immutable_bodies_isolate :
   decide +kernel
 
 /-- `Session` is the exception: `Initialized: true` gives a `clone == 0`
-handle (`initialized_is_a_new_mutable_root`). -/
+handle, so its result can be reused like the receiver. -/
 theorem session_has_a_body_that_does_not_isolate :
     ∃ b ∈ sessionMethod.bodies, b.isolates = false := by
   decide +kernel
