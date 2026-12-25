@@ -1323,8 +1323,8 @@ The name-based "immutable-returning" class is not exact (#174). In GORM v1.31, `
 
 | Call on a `clone == 0` receiver | Effect | Model |
 | --- | --- | --- |
-| `Session(&gorm.Session{})`, `Debug()`, `Session` with only other options | The copy points at the receiver's Statement. Each use of the copy forks its own Statement (`clone == 2`), so it never changes the receiver. But it reads the receiver's Statement as it is at that moment | A pure use of the receiver's root at the call. Each later use of the copy is an **alias use** of that root |
-| `WithContext`, `Session` with `Context`, `PrepareStmt`, `SkipHooks` | Statement cloned at the call | Pure use only |
+| `Session(&gorm.Session{})`, `Debug()`, `WithContext(nil)`, `Session` with only other options | The copy points at the receiver's Statement. Each use of the copy forks its own Statement (`clone == 2`), so it never changes the receiver. But it reads the receiver's Statement as it is at that moment | A pure use of the receiver's root at the call. Each later use of the copy is an **alias use** of that root |
+| `WithContext(ctx)`, `Session` with `Context`, `PrepareStmt`, `SkipHooks` | Statement cloned at the call | Pure use only |
 | `Session` with `NewDB` | `clone == 1`: each use starts a new Statement | Pure use only |
 | `Session` with `Initialized` | Returns `tx.getInstance()`: a `clone == 0` handle with its own copy | Pure use of the receiver. The result is a **new mutable root** |
 
@@ -1367,7 +1367,7 @@ Not reported. Each copy reads `q`, and nothing changed it in between (`TestSessi
 
 - Any other use of the `Alloc`, a store in another block than the `Alloc`, or a non-constant bool makes the field unknown.
 - An unknown config is assumed to both share and return a mutable value.
-- A `Context` set to any non-constant value counts as set, matching the existing trust in `WithContext(ctx)`.
+- A `Context` set to any non-constant value counts as set, and so does the context of `WithContext`. A nil constant does not: `WithContext(nil)` shares the Statement ([#430](https://github.com/mpyw/gormreuse/issues/430), `TestWithContext_LaterChange`).
 
 </details>
 

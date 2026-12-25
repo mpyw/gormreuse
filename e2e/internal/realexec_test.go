@@ -614,3 +614,32 @@ func TestMethodValue_SessionCopySharesStatement(t *testing.T) {
 		t.Errorf("a copy taken through a method value should see the later change: %s", last)
 	}
 }
+
+// TestWithContext_LaterChange verifies when a WithContext copy of a mid-chain
+// value sees the value's later changes (#430). gorm clones the Statement only
+// for a context that is not nil, so WithContext(nil) shares it as
+// Session(&gorm.Session{}) does.
+func TestWithContext_LaterChange(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ctx   context.Context
+		leaks bool
+	}{
+		{"nil", nil, true},
+		{"background", context.Background(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, captured := setupDB(t)
+			q := db.Model(&User{}).Where("base")
+			c := q.WithContext(tc.ctx)
+			q.Where("late")
+			c.Find(&[]User{})
+			if len(*captured) != 1 {
+				t.Fatalf("captured %d queries, want 1", len(*captured))
+			}
+			if got := strings.Contains((*captured)[0], "late"); got != tc.leaks {
+				t.Errorf("query %q has the later clause: %v, want %v", (*captured)[0], got, tc.leaks)
+			}
+		})
+	}
+}

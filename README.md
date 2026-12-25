@@ -1410,7 +1410,7 @@ countQ.Count(&n)
 gormreuse reads the `&gorm.Session{...}` literal at the call:
 
 - An option set to a non-constant value, or set in only some branches, is unknown. gormreuse assumes the worst case.
-- A `Context` set to anything other than `nil` counts as set, as for `WithContext(ctx)`.
+- A `Context` set to anything other than `nil` counts as set, as for `WithContext(ctx)`. `WithContext(nil)` clones nothing, so it is a copy like `Session(&gorm.Session{})`.
 
 </details>
 

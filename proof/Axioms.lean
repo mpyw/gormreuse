@@ -333,7 +333,6 @@ import GormReuse
 #print axioms GormReuse.Reuse.Trk.recordAlias_inv
 #print axioms GormReuse.Reuse.Trk.reuse_origin
 #print axioms GormReuse.Reuse.uses_share
-#print axioms GormReuse.Reuse.withContext_effect_isolated
+#print axioms GormReuse.Reuse.withContext_effect
 #print axioms GormReuse.Reuse.withContext_effect_sound
-#print axioms GormReuse.Reuse.withContext_nil_effect_unsound
 #print axioms GormReuse.Reuse.zipIdx_inj

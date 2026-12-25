@@ -382,9 +382,7 @@ func (g *gen) call() *Call {
 	recv.reads++
 	c := &Call{ID: g.newID(), Name: m.name, RecvVar: recv.name}
 	g.use(recv.cur, func(v int) { c.Recv = v })
-	if m.name == "Session" && g.chance(75) {
-		c.Lit = g.lit()
-	}
+	c.Lit = g.litOf(m)
 	c.Dst = g.fresh()
 	if !m.returnsDB {
 		return c
@@ -413,6 +411,19 @@ func (g *gen) fld() string {
 		return "t"
 	default:
 		return "unk"
+	}
+}
+
+// litOf returns what a call of m passes: a literal for most Sessions, and a
+// nil context for some WithContext calls.
+func (g *gen) litOf(m method) *Lit {
+	switch {
+	case m.name == "Session" && g.chance(75):
+		return g.lit()
+	case m.name == "WithContext" && g.chance(40):
+		return &Lit{NewDB: "f", Initialized: "f", Context: "f", PrepareStmt: "f", SkipHooks: "f"}
+	default:
+		return nil
 	}
 }
 
@@ -465,9 +476,7 @@ func (g *gen) callee() Callee {
 		recv.used = true
 		k := Call{ID: g.newID(), Recv: recv.val, Name: m.name, RecvVar: recv.name, Dst: next}
 		next++
-		if m.name == "Session" && g.chance(75) {
-			k.Lit = g.lit()
-		}
+		k.Lit = g.litOf(m)
 		if m.returnsDB && !m.finisher && (c.ImmutableParam || g.chance(75)) {
 			v := &local{name: fmt.Sprintf("a%d", next), val: k.Dst}
 			k.DstVar, k.Declare = v.name, true

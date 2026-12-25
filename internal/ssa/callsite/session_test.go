@@ -26,6 +26,7 @@ type DB struct{}
 func (db *DB) Session(s *Session) *DB { return db }
 func (db *DB) Debug() *DB             { return db }
 func (db *DB) Where() *DB             { return db }
+func (db *DB) WithContext(c any) *DB  { return db }
 
 func other(s *Session) {}
 
@@ -64,6 +65,10 @@ func storedValue(db *DB, v bool) { db.Session(&Session{Initialized: v}) }
 func debug(db *DB) { db.Debug() }
 
 func where(db *DB) { db.Where() }
+
+func withContext(db *DB, c any) { db.WithContext(c) }
+
+func withNilContext(db *DB) { db.WithContext(nil) }
 
 func boxed(db *DB) any {
 	s := &Session{}
@@ -124,6 +129,8 @@ func TestSessionEffect(t *testing.T) {
 		{fn: "storedValue", want: unknown},
 		{fn: "debug", want: SessionEffect{SharesStatement: true}},
 		{fn: "where", want: SessionEffect{}},
+		{fn: "withContext", want: SessionEffect{}},
+		{fn: "withNilContext", want: SessionEffect{SharesStatement: true}},
 		{fn: "boxed", want: unknown},
 	}
 	for _, tt := range tests {

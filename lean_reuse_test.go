@@ -155,6 +155,7 @@ var leanReuseFloors = map[string]int{
 	"callee plain":                 120,
 	"session initialized":          30,
 	"session isolated":             70,
+	"nil context":                  40,
 	"session sharing":              25,
 	"session maybe initialized":    8,
 	"session of an unread config":  40,
