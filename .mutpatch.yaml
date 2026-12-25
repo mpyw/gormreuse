@@ -12,6 +12,7 @@ checks:
     files:
       - e2e/internal
       - proof/GormReuse
+      - proof/GormReuse.lean
       - proof/Main.lean
       - proof/lakefile.toml
       - proof/lake-manifest.json
@@ -28,6 +29,7 @@ checks:
     files:
       - e2e/internal
       - proof/GormReuse
+      - proof/GormReuse.lean
       - proof/Main.lean
       - proof/lakefile.toml
       - proof/lake-manifest.json
