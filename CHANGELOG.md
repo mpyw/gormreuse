@@ -16,7 +16,7 @@ These notes say what changes for users in each release, and what to do about it.
 | --- | --- |
 | The `immutable-param` directive of such a function was reported as redundant. `-fix` added the directive and deleted it in turn, forever (#453) | It counts as needed |
 | `-fix` added one more `immutable-param` directive to a function that has one, on every run, when the parameter is reassigned in a loop or an `if` (#453) | It adds none |
-| `-fix` added a `Session` or a directive that nothing needs, when a variable is replaced before it is read again, or read on two branches of one `if` (#453) | It leaves them out. The ones already in your code stay, and do no harm |
+| `-fix` added a `Session` or a directive that nothing needs, when a variable is replaced before it is read again, or read on two branches of one `if` (#453) | It leaves them out. A needless `Session` already in your code stays, and does no harm. A needless directive is reported as redundant, and `-fix` deletes it |
 
 ### Known issue
 
