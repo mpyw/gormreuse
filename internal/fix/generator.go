@@ -92,6 +92,8 @@ type Generator struct {
 	stmtIndexes map[*ast.File]*stmtIndex
 	//declscope:shared // virtual.go indexes the calls of each function by position in it (#377)
 	ssaCalls map[*ssa.Function]map[token.Pos]*ssa.Call
+	//declscope:shared // merge.go fills it
+	merges mergeMemo
 	//declscope:shared // reassign.go indexes the variables calls are assigned to in it
 	assigned map[*ast.File]map[token.Pos]ast.Expr
 	//declscope:shared // change.go memoizes whether a Session changes the errors of each root's queries in it

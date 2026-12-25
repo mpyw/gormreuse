@@ -8,6 +8,8 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/mpyw/gormreuse/internal/effort"
+	"github.com/mpyw/gormreuse/internal/ssa/callsite"
 	"github.com/mpyw/gormreuse/internal/ssa/cfg"
 	"github.com/mpyw/gormreuse/internal/ssa/pollution"
 	"github.com/mpyw/gormreuse/internal/typeutil"
@@ -17,12 +19,11 @@ import (
 // instead of it, when they are read twice:
 //   - the values that merge with root through Phis (see phiMergedEdges);
 //   - for a variable that a closure captures, which SSA keeps in memory with
-//     no Phi, the other values stored to it whose store may run before two of
-//     uses. The tracer resolves a read of the variable to the first store
-//     that reaches it, or that reaches the calls of the closure that reads
-//     it, and a read in a closure that may run anywhere to the first store
-//     (#251). A store before two of those reads may then add a Session that
-//     only another store's reads need, which is redundant but safe.
+//     no Phi, the other values stored to it that two of uses may read (see
+//     mergedStoreReadTwice). The tracer resolves a read of the variable to
+//     the first store that reaches it, or that reaches the calls of the
+//     closure that reads it, and a read in a closure that may run anywhere to
+//     the first store (#251).
 //
 // So in `if c { q = db.Where("a") } else { q = db.Where("b") }` with q read
 // twice in a goroutine, both stores get a Session, not only the root's (#247).
@@ -43,12 +44,11 @@ func (g *Generator) mergedEdges(root ssa.Value, uses []pollution.UsageInfo) []ss
 	if alloc == nil {
 		return nil
 	}
+	v := g.mergeVarPointsOf(alloc)
 	var edges []ssa.Value
-	for _, block := range fn.Blocks {
-		for _, instr := range block.Instrs {
-			if store, ok := instr.(*ssa.Store); ok && store.Addr == alloc && store.Val != root && mergedStoreReadTwice(g.cfg, store, uses) {
-				edges = append(edges, store.Val)
-			}
+	for _, store := range v.stores {
+		if val := store.block.Instrs[store.index].(*ssa.Store).Val; val != root && g.mergedStoreReadTwice(v, store, uses) {
+			edges = append(edges, val)
 		}
 	}
 	return edges
@@ -61,14 +61,16 @@ func (g *Generator) mergedEdges(root ssa.Value, uses []pollution.UsageInfo) []ss
 // db.Where("b") }` the diagnostic's root is the last Where, and the parameter
 // needs its own fix in the same pass (#343). Each gets the fix it gets as a
 // root: the directive edits, or the site of its body Session. A diagnostic of
-// its own in the same pass then agrees with it.
+// its own in the same pass then agrees with it. One in a function that is
+// declared //gormreuse:immutable-param already needs none: a second directive
+// would come with every pass.
 //
 //declscope:shared // generator.go's Generate adds them to the root's fix
 func (g *Generator) mergedParamFixes(root ssa.Value, uses []pollution.UsageInfo) (edits []analysis.TextEdit, sites []sessionSite) {
 	for _, edge := range g.mergedEdges(root, uses) {
 		p, ok := edge.(*ssa.Parameter)
 		switch {
-		case !ok || p == root || !g.canFixParam(p):
+		case !ok || p == root || g.tracer.DeclaresImmutableParam(p.Parent()) || !g.canFixParam(p):
 		case g.paramCallersIsolate(p):
 			edits = append(edits, g.generateImmutableParamFix(p)[0].TextEdits...)
 		default:
@@ -352,15 +354,16 @@ func (g *Generator) mergeDiscardsChain(call *ssa.Call) bool {
 	}
 }
 
-// mergeUsedTwice reports whether the result of phi is used more than once:
-// by two instructions, or by one that may run again for one value of phi,
+// mergeUsedTwice reports whether the result of phi may be used more than once:
+// by two instructions on one path, not by two branches of an if (see
+// mergeUsesConflict), or by one that may run again for one value of phi,
 // as a query in a later loop does. In `for … { q = q.Where("b") }; for i :=
 // range 2 { q.Where("i = ?", i).Find(&us) }` the Phi of the first loop has
 // one use, and each iteration of the second loop reads it (#373).
 func (g *Generator) mergeUsedTwice(phi *ssa.Phi) bool {
 	refs := *phi.Referrers()
 	if len(refs) > 1 {
-		return true
+		return g.mergeUsesConflict(phi, refs)
 	}
 	if len(refs) == 0 {
 		return false
@@ -369,6 +372,114 @@ func (g *Generator) mergeUsedTwice(phi *ssa.Phi) bool {
 		return false
 	}
 	return refs[0].Block() != nil && useRepeatsAfter(g.cfg, refs[0].Block(), phi.Block())
+}
+
+// mergeUsesConflict reports whether one value of phi may be used twice by refs,
+// two or more instructions that use it, and the first of the two uses may
+// change it (see mergeUseReads). Every pass through phi's block makes a new
+// value.
+func (g *Generator) mergeUsesConflict(phi *ssa.Phi, refs []ssa.Instruction) bool {
+	def := phi.Block()
+	// A path comes to a use in one block and goes on from another when the use
+	// is a Phi: it uses the value on the edge between the two.
+	type place struct {
+		ref      ssa.Instruction
+		in, out  *ssa.BasicBlock
+		reads    bool
+		deferred bool // It runs when the function returns, after any read
+	}
+	var places []place
+	for _, ref := range refs {
+		if merge, ok := ref.(*ssa.Phi); ok {
+			for i, edge := range merge.Edges {
+				if edge == ssa.Value(phi) {
+					places = append(places, place{ref: ref, in: merge.Block().Preds[i], out: merge.Block()})
+				}
+			}
+			continue
+		}
+		reads := g.mergeUseReads(phi, ref)
+		if !reads && useRepeatsAfter(g.cfg, ref.Block(), def) {
+			return true
+		}
+		_, deferred := ref.(*ssa.Defer)
+		places = append(places, place{ref, ref.Block(), ref.Block(), reads, deferred})
+	}
+	then := func(a, b place) bool {
+		// The edge back to phi's block ends the value.
+		if a.reads || a.deferred && b.reads || a.in != a.out && a.out == def {
+			return false
+		}
+		if g.cfg.CanReachAvoiding(a.out, b.in, def) {
+			return true
+		}
+		// The checker takes the uses of the merged value for uses of phi's, also
+		// on a path that merges another value: in `if c { q.Find(&us); q =
+		// other }; q.Count(&n)` it reports the Count. A use whose result is
+		// merged there too, as in q = q.Where("a"), is an assignment to it.
+		merge, ok := b.ref.(*ssa.Phi)
+		return ok && a.in == a.out && b.out != def && !g.mergeTakes(merge, a.ref) && g.cfg.CanReachAvoiding(a.out, b.out, def)
+	}
+	for i, a := range places {
+		if slices.ContainsFunc(places[i+1:], func(b place) bool { return then(a, b) || then(b, a) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeTakes reports whether merge takes the result of ref, a call, or of a
+// chain of *gorm.DB methods on it, directly or through other Phis.
+func (g *Generator) mergeTakes(merge *ssa.Phi, ref ssa.Instruction) bool {
+	call, ok := ref.(*ssa.Call)
+	if !ok {
+		return false
+	}
+	seen := map[ssa.Value]bool{call: true}
+	work := []ssa.Value{call}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, user := range *v.Referrers() {
+			effort.Step()
+			var next ssa.Value
+			switch user := user.(type) {
+			case *ssa.Phi:
+				if user == merge {
+					return true
+				}
+				next = user
+			case *ssa.Extract:
+				next = user
+			case *ssa.Call:
+				if site := g.tracer.Site(user); site.IsGormMethod() && site.Recv == v {
+					next = user
+				}
+			}
+			if next != nil && !seen[next] {
+				seen[next] = true
+				work = append(work, next)
+			}
+		}
+	}
+	return false
+}
+
+// mergeUseReads reports whether ref, an instruction that uses v, is a call that
+// leaves v as it is, so that a later use of v is no reuse: a method that
+// returns a copy, such as Session or Transaction, or a function trusted to be
+// pure that returns no *gorm.DB.
+func (g *Generator) mergeUseReads(v ssa.Value, ref ssa.Instruction) bool {
+	call, ok := ref.(*ssa.Call)
+	if !ok {
+		return false
+	}
+	site := g.tracer.Site(call)
+	if site.IsGormMethod() {
+		return site.Recv == v && !slices.Contains(site.Args, v) && typeutil.IsImmutableReturningBuiltin(site.Method())
+	}
+	return g.tracer.IsPureFunction(site.Declared) && !g.tracer.PureChangesReceiver(site.Declared) &&
+		!typeutil.HasGormDBResult(site.Declared.Signature.Results())
 }
 
 // mergeVarOf returns the variable of fn that v is stored to, or nil.
@@ -384,19 +495,98 @@ func mergeVarOf(fn *ssa.Function, v ssa.Value) *ssa.Alloc {
 	return nil
 }
 
-// mergedStoreReadTwice reports whether two of uses may run after store. A use
-// in another function, such as a closure, may run after it whatever its block.
-// It stops at the second one.
-func mergedStoreReadTwice(a *cfg.Analyzer, store *ssa.Store, uses []pollution.UsageInfo) bool {
+// mergeMemo keeps, for each function, where its variables are stored to and
+// captured, and how far the value of each store reaches (see mergedEdges).
+//
+//declscope:shared // generator.go's Generator holds it
+type mergeMemo struct {
+	//declscope:private // only mergeVarPointsOf reads it
+	vars map[*ssa.Function]map[ssa.Value]*mergeVarPoints
+	//declscope:private // only mergedStoreReadTwice reads it
+	reaches map[virtualPoint]mergedStoreReach
+}
+
+// mergeVarPoints is where the function that declares a variable stores to it
+// and creates the closures that capture it, in block order.
+type mergeVarPoints struct {
+	stores   []virtualPoint
+	closures []mergeClosure
+}
+
+// mergeClosure is a closure that captures a variable, where it is created,
+// and its calls when they are all the places it runs.
+type mergeClosure struct {
+	fn    *ssa.Function
+	made  virtualPoint
+	calls []virtualPoint
+}
+
+// mergeVarPointsOf finds the points of every variable of alloc's function in
+// one pass and keeps them, so that n variables or roots do not each walk it.
+func (g *Generator) mergeVarPointsOf(alloc *ssa.Alloc) *mergeVarPoints {
+	fn := alloc.Parent()
+	vars, ok := g.merges.vars[fn]
+	if !ok {
+		vars = make(map[ssa.Value]*mergeVarPoints)
+		at := func(v ssa.Value) *mergeVarPoints {
+			if vars[v] == nil {
+				vars[v] = &mergeVarPoints{}
+			}
+			return vars[v]
+		}
+		for _, block := range fn.Blocks {
+			for i, instr := range block.Instrs {
+				effort.Step()
+				switch instr := instr.(type) {
+				case *ssa.Store:
+					v := at(instr.Addr)
+					v.stores = append(v.stores, virtualPoint{block, i})
+				case *ssa.MakeClosure:
+					mc := mergeClosure{fn: instr.Fn.(*ssa.Function), made: virtualPoint{block, i}}
+					for _, call := range callsite.ClosureCalls(instr) {
+						mc.calls = append(mc.calls, virtualPoint{call.Block(), slices.Index(call.Block().Instrs, ssa.Instruction(call))})
+					}
+					for _, captured := range instr.Bindings {
+						v := at(captured)
+						v.closures = append(v.closures, mc)
+					}
+				}
+			}
+		}
+		if g.merges.vars == nil {
+			g.merges.vars = make(map[*ssa.Function]map[ssa.Value]*mergeVarPoints)
+		}
+		g.merges.vars[fn] = vars
+	}
+	return vars[alloc]
+}
+
+// mergedStoreReadTwice reports whether two of uses may read the value that
+// store puts in the variable of v: a path leads from store to the use with no
+// other store on it. In `db = db.Where("a"); func() { db.First(&u) }();
+// db.Count(&n)` nothing after the Where reads the parameter, so the parameter
+// needs no fix, and //gormreuse:immutable-param would be redundant.
+//
+// A closure whose only uses are calls reads the variable at them. Any other,
+// or one nested in a closure, may run at any time once it is created. So it
+// may read the store when the store reaches its creation, or runs after that.
+// The tracer reads a captured variable by the same rule.
+func (g *Generator) mergedStoreReadTwice(v *mergeVarPoints, store virtualPoint, uses []pollution.UsageInfo) bool {
+	reach, ok := g.merges.reaches[store]
+	if !ok {
+		reach = mergedStoreReachOf(g.cfg, v, store)
+		if g.merges.reaches == nil {
+			g.merges.reaches = make(map[virtualPoint]mergedStoreReach)
+		}
+		g.merges.reaches[store] = reach
+	}
 	after := 0
 	for _, use := range uses {
-		switch {
-		case use.Block.Parent() != store.Parent():
-		case use.Block == store.Block():
-			if use.Pos < store.Pos() && !a.RepeatsOf(store.Parent()).RunsAgain(use.Block) {
+		if use.Block.Parent() == store.block.Parent() {
+			if !reach.reads(virtualPoint{use.Block, useRunIndex(use.Block, use.Pos)}) {
 				continue
 			}
-		case !a.CanReach(store.Block(), use.Block):
+		} else if !reach.closureReads(v, store.block.Parent(), use.Block.Parent()) {
 			continue
 		}
 		if after++; after == 2 {
@@ -404,4 +594,83 @@ func mergedStoreReadTwice(a *cfg.Analyzer, store *ssa.Store, uses []pollution.Us
 		}
 	}
 	return false
+}
+
+// mergedStoreReach is where a store's value may be read.
+type mergedStoreReach struct {
+	store virtualPoint
+	// next is the index in store's block that its value reaches: that of the
+	// next store there, or the end of the block.
+	next int
+	// ends holds, for each block that the value enters, by its index, how far
+	// it reaches there: up to the block's first store. It is 0 for the others.
+	ends []int
+	// called and any are whether each closure of the variable may read it: at
+	// one of its calls, and at any time after its creation.
+	called, any []bool
+}
+
+// mergedStoreReachOf follows the paths from store, one of v's, up to v's other
+// stores. It walks each block once.
+func mergedStoreReachOf(a *cfg.Analyzer, v *mergeVarPoints, store virtualPoint) mergedStoreReach {
+	r := mergedStoreReach{store: store, next: len(store.block.Instrs), ends: make([]int, len(store.block.Parent().Blocks))}
+	first := make(map[*ssa.BasicBlock]int)
+	for _, s := range slices.Backward(v.stores) {
+		first[s.block] = s.index
+		if s.block == store.block && s.index > store.index {
+			r.next = s.index
+		}
+	}
+	var work []*ssa.BasicBlock
+	if r.next == len(store.block.Instrs) {
+		work = append(work, store.block.Succs...)
+	}
+	for len(work) > 0 {
+		effort.Step()
+		b := work[len(work)-1]
+		work = work[:len(work)-1]
+		if r.ends[b.Index] > 0 {
+			continue
+		}
+		if end, stored := first[b]; stored {
+			r.ends[b.Index] = end
+			continue
+		}
+		r.ends[b.Index] = len(b.Instrs)
+		work = append(work, b.Succs...)
+	}
+	r.called, r.any = make([]bool, len(v.closures)), make([]bool, len(v.closures))
+	for i, mc := range v.closures {
+		after := mc.made.block == store.block && mc.made.index < store.index ||
+			mc.made.block != store.block && a.CanReach(mc.made.block, store.block)
+		r.any[i] = after || r.reads(mc.made)
+		r.called[i] = r.any[i]
+		if len(mc.calls) > 0 {
+			r.called[i] = slices.ContainsFunc(mc.calls, r.reads)
+		}
+	}
+	return r
+}
+
+// closureReads reports whether a use in closure, which declaring creates or
+// which is nested in one that it creates, may read the store.
+func (r mergedStoreReach) closureReads(v *mergeVarPoints, declaring, closure *ssa.Function) bool {
+	outer := closure
+	for outer.Parent() != nil && outer.Parent() != declaring {
+		outer = outer.Parent()
+	}
+	i := slices.IndexFunc(v.closures, func(mc mergeClosure) bool { return mc.fn == outer })
+	switch {
+	case i < 0:
+		return true
+	case outer == closure:
+		return r.called[i]
+	}
+	return r.any[i]
+}
+
+// reads reports whether a path leads from the store to p with no other store
+// on it.
+func (r mergedStoreReach) reads(p virtualPoint) bool {
+	return p.block == r.store.block && p.index > r.store.index && p.index < r.next || p.index < r.ends[p.block.Index]
 }

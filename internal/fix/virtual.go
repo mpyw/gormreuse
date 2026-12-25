@@ -78,6 +78,8 @@ func (g *Generator) simulateVirtualRoots(root ssa.Value, uses []pollution.UsageI
 }
 
 // virtualPoint is an instruction's place: its block and its index there.
+//
+//declscope:shared // merge.go places a variable's stores, closures and reads with it
 type virtualPoint struct {
 	block *ssa.BasicBlock
 	index int

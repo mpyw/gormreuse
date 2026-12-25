@@ -386,6 +386,24 @@ control "an edge whose chain ends in _ gets no Session" internal/fix/merge.go \
 control "an edge with a discarded chain is followed" internal/fix/merge.go \
     's/return g\.mergeAssignsUnread\(v\)/return true/' \
     go test -count=1 -run TestGoldenFiles .
+control "a closure is not searched for a reuse of its function's parameter" internal/immutable.go \
+    's/\|\| slices\.ContainsFunc\(body\.AnonFuncs/|| false \&\& slices.ContainsFunc(body.AnonFuncs/' \
+    go test -count=1 -run TestPropertyFixSettles .
+control "a store is read past the store that replaces it" internal/fix/merge.go \
+    's/if end, stored := first\[b\]; stored \{/if end, stored := first[b]; stored \&\& end < 0 {/' \
+    go test -count=1 -run TestPropertyFixSettles .
+control "a closure reads no store" internal/fix/merge.go \
+    's/return r\.called\[i\]/return false/' \
+    go test -count=1 -run TestPropertyFixSettles .
+control "two uses of a Phi on exclusive branches conflict" internal/fix/merge.go \
+    's/return g\.mergeUsesConflict\(phi, refs\)/return true/' \
+    go test -count=1 -run TestPropertyFixSettles .
+control "a query before a merge does not conflict with it" internal/fix/merge.go \
+    's/return ok \&\& a\.in == a\.out/return false \&\& ok \&\& a.in == a.out/' \
+    $fix_test
+control "a declared function gets a second directive" internal/fix/merge.go \
+    's/g\.tracer\.DeclaresImmutableParam\(p\.Parent\(\)\) \|\| //' \
+    go test -count=1 -run TestGoldenFiles .
 control --lean "grmodel takes no root for a merged one" proof/GormReuse/Reuse/Wire.lean \
     's/\("merged", p\.phiEdgeVals\.contains v\)/("merged", false)/' \
     $fix_test

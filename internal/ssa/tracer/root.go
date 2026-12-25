@@ -992,6 +992,12 @@ func (t *RootTracer) isMutableParam(p *ssa.Parameter) bool {
 	return true
 }
 
+// DeclaresImmutableParam reports whether fn has a //gormreuse:immutable-param
+// directive, rather than an inferred one.
+func (t *RootTracer) DeclaresImmutableParam(fn *ssa.Function) bool {
+	return t.immutableParamFuncs != nil && t.immutableParamFuncs.Contains(fn) && !t.immutableParamFuncs.Inferred(fn)
+}
+
 // isExemptCallback reports whether the *gorm.DB parameter of fn is a fresh
 // handle: fn is a Transaction, FindInBatches or immutable-input callback that
 // is not distrusted, and not a Scopes or Connection callback.

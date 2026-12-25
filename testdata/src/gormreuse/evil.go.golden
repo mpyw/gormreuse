@@ -2559,7 +2559,7 @@ func reassignDeferredUse(db *gorm.DB) {
 //
 //gormreuse:immutable-param
 func reassignPointerDeref(db *gorm.DB) {
-	q := db.Where("x = ?", 1).Session(&gorm.Session{})
+	q := db.Where("x = ?", 1)
 	p := &q
 
 	(*p).Find(nil) // Pollutes through pointer
