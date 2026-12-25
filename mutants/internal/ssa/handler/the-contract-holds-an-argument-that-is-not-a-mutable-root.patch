@@ -1,6 +1,10 @@
 the contract holds an argument that is not a mutable root
 
-Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+TestLeanReuseVerdict cannot see this bug: the caller of checksImmutableParamArg
+skips an argument with no root before it asks. The condition matters through
+internal/fix/param.go, which decides whether a fix may declare immutable-param.
+
+Check: go test -count=1 -run TestGoldenFiles .
 
 diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
 index 1e9cdfed5b70..c704a4e870f8 100644
