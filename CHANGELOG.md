@@ -2,6 +2,20 @@
 
 These notes say what changes for users in each release, and what to do about it. The full commit list of each release is on [GitHub Releases](https://github.com/mpyw/gormreuse/releases). Releases up to 0.22.0 have their notes there only.
 
+## 0.25.2 (2026-12-25)
+
+### New diagnostics
+
+| Now reported | Example | What to do |
+| --- | --- | --- |
+| A use of a `WithContext(nil)` copy after its receiver changed (#430). gorm clones the `Statement` only for a context that is not nil, so this copy shares it, as `Session(&gorm.Session{})` does. A context that is not the constant `nil` still counts as set | `c := q.WithContext(nil); q.Where("late"); c.Find(&us)` | Pass a real context, such as `context.Background()` |
+
+### Changed
+
+| Change | Effect |
+| --- | --- |
+| `-fix` also adds the `Session` to a value merged after an `if` when a chain on that value ends in `_`, such as `_ = q.Joins("a")` (#435) | One pass is enough where a second one was needed: the first pass left a report on the same line, for another root |
+
 ## 0.25.1 (2026-10-25)
 
 ### New diagnostics
