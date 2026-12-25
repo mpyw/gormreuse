@@ -20,7 +20,8 @@ import (
 
 // Lit is the Session literal of a call: what internal/ssa/callsite reads of
 // each field of &gorm.Session{...}. "f" is false or omitted, "t" is true,
-// "unk" is a value that is not a constant.
+// "unk" is a value that is not a constant. A WithContext call has one when its
+// context is nil, with "f" in Context: it is Session(&gorm.Session{}).
 type Lit struct {
 	NewDB, Initialized, Context, PrepareStmt, SkipHooks string
 }
@@ -329,6 +330,9 @@ func (c *Call) text() string {
 }
 
 func (c *Call) callText() string {
+	if c.Name == "WithContext" && c.Lit != nil {
+		return "WithContext(nil)"
+	}
 	if c.Name == "Session" {
 		if c.Lit == nil {
 			return "Session(gCfg)"
@@ -468,6 +472,9 @@ func collectCalls(lists ...[]Node) []*Call {
 
 func callFeatures(set map[string]bool, c *Call) {
 	set["call "+c.Name] = true
+	if c.Name == "WithContext" && c.Lit != nil {
+		set["nil context"] = true
+	}
 	if c.Name != "Session" {
 		return
 	}

@@ -15,8 +15,7 @@ the rule is what stands between the analyzer and a missed bug, and
 
 The two false positives at the end are the other way: the programs where the
 analyzer reports and the runtime never shares, which is why `reuse_real`
-asks the tracer to be exact (`Ctx.exact`), and why `WithContext(nil)` (#430)
-is out of its reach.
+asks the tracer to be exact (`Ctx.exact`).
 -/
 
 namespace GormReuse.Reuse
@@ -142,33 +141,22 @@ theorem merge_report_can_be_false :
 
 /-! ### `WithContext(nil)` -/
 
-/-- What the analyzer says of a call: a result that shares the receiver's
-Statement. For `WithContext` it says no, whatever the context. -/
-theorem withContext_effect_isolated (c : Call) (h : c.name = "WithContext") :
-    c.effect.shares = false := by
+/-- What the analyzer says of `WithContext`: the result shares the receiver's
+Statement exactly when the context is the nil constant (#430). -/
+theorem withContext_effect (c : Call) (h : c.name = "WithContext") :
+    c.effect.shares = c.lit.any (·.context == .f) := by
   simp [Call.effect, h]
 
-/-- The analyzer's reading of `WithContext` holds for the calls it is about:
-with a `ctx` that is not nil, the copy has a Statement of its own, on every
-heap and every receiver (gorm.go:291-294). `WithContext(nil)` is #430, and is
-not here: it is the next theorem. -/
-theorem withContext_effect_sound {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd) :
-    ((withContext h a true).1.dbs (withContext h a true).2).stmt ≠ (h.dbs a).stmt := by
+/-- That reading is gorm's, on every heap and every receiver (gorm.go:291-294):
+the copy shares the Statement exactly when there is no context. -/
+theorem withContext_effect_sound {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd) (ctx : Bool) :
+    ((withContext h a ctx).1.dbs (withContext h a ctx).2).stmt = (h.dbs a).stmt ↔ ctx = false := by
   have := hw.2 a ha
-  have e1 := withContext_forks h a
-  have e2 := (withContext_clone h a true).1
-  rw [e2, e1]
-  omega
-
-/-- #430. `WithContext(nil)` is `Session(&Session{})`: the copy shares the
-Statement of the receiver, so a change of the receiver after the call is seen by
-the copy. The analyzer says the call is isolated (`withContext_effect_isolated`),
-so it accepts `c := q.WithContext(nil); q.Where(..); c.Find()`. `reuse_real`
-is a statement about the reports, and none of its hypotheses is about this. Any
-claim that the analyzer's silence is safe has to exclude it. -/
-theorem withContext_nil_effect_unsound :
-    (run .start [.chain 1 0 1, ⟨2, 1, .sessionCall { ctx := false }⟩, .chain 1 1 2,
-        .chain 3 2 3]).clauses 3 = [1, 2, 3] := by
-  decide
+  rw [(withContext_clone h a ctx).1]
+  cases ctx
+  · simp [withContext_nil_shares h a]
+  · rw [withContext_forks h a]
+    simp
+    omega
 
 end GormReuse.Reuse

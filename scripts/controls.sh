@@ -266,6 +266,9 @@ control --lean "the Lean model lacks Pluck" proof/GormReuse/Gorm/Methods.lean \
 # reports. Each bug is in one side, and the other side catches it.
 reuse_verdict="go test -tags leanmodel -count=1 -run TestLeanReuseVerdict ."
 
+control "WithContext(nil) is taken for a copy with its own Statement" internal/ssa/callsite/session.go \
+    's/SharesStatement: len\(s\.Args\) > 0 && sessionStoredState\(s\.Args\[0\]\) == sessionFieldFalse/SharesStatement: false/' \
+    $reuse_verdict
 control "a Session of an unknown Initialized is taken for immutable" internal/ssa/callsite/session.go \
     's/ReturnsMutable:  initialized != sessionFieldFalse,/ReturnsMutable:  initialized == sessionFieldTrue,/' \
     $reuse_verdict

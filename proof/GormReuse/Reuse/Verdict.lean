@@ -98,6 +98,7 @@ structure Effect where
 def Call.effect (c : Call) : Effect :=
   match c.name with
   | "Debug" => ⟨true, false⟩
+  | "WithContext" => ⟨c.lit.any (·.context == .f), false⟩
   | "Session" =>
     match c.lit with
     | none => ⟨true, true⟩

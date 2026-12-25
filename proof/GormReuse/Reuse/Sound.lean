@@ -318,11 +318,8 @@ The hypotheses are the whole claim.
 
 Nothing here says the analyzer misses nothing. The other direction, that a
 program it accepts never reuses a mutable root, is not proved. It needs the
-loops, closures and callbacks that the model leaves out, and #430:
-`WithContext(nil)` shares the Statement though the analyzer reads it as a
-fresh root, so that direction has no theorem until #430 is fixed or excluded.
-`withContext_nil_effect_unsound` is that program. This theorem does not use
-the effect of any call, so it holds whatever `WithContext` does. -/
+loops, closures and callbacks that the model leaves out. This theorem does not
+use the effect of any call. -/
 theorem reuse_real (g : Guards) (needs : Callee → Bool) {rep : Report} {r sid : Nat}
     (hrep : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse)
     (hr : rep.root = some r) (hs : rep.src = some sid)

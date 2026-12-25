@@ -23,11 +23,13 @@ type SessionEffect struct {
 
 // SessionEffect reports the effect of the call, a call to a gorm
 // immutable-returning builtin. For Session it reads the *gorm.Session
-// argument. The caller must make sure the callee is the real gorm builtin.
+// argument, and for WithContext the context. The caller must make sure the
+// callee is the real gorm builtin.
 //
 // GORM v1.31 behaves as follows:
 //   - Debug calls Session with only a Logger, so it shares.
-//   - WithContext calls Session with a Context, so it does not share.
+//   - WithContext calls Session with only a Context, so it does not share,
+//     unless the context is nil (#430).
 //   - Session clones the Statement when Context, PrepareStmt or SkipHooks is
 //     set. With NewDB, each use starts a new Statement. Otherwise it shares.
 //     With Initialized it returns tx.getInstance(): a clone==0 handle that
@@ -35,11 +37,14 @@ type SessionEffect struct {
 //
 // When the argument is not a &gorm.Session{...} literal that this method can
 // read, both effects are assumed. A Context field set to anything other
-// than the nil constant counts as set, as for WithContext(ctx).
+// than the nil constant counts as set, and so does the context of
+// WithContext.
 func (s Site) SessionEffect() SessionEffect {
 	switch s.Method() {
 	case "Debug":
 		return SessionEffect{SharesStatement: true}
+	case "WithContext":
+		return SessionEffect{SharesStatement: len(s.Args) > 0 && sessionStoredState(s.Args[0]) == sessionFieldFalse}
 	case "Session":
 		fields, ok := readSessionLiteral(s.sessionConfig())
 		if !ok {

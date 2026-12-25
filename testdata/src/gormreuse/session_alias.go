@@ -12,7 +12,7 @@ import (
 // return a handle that points at the receiver's Statement. The copy forks a
 // fresh Statement on each use, so using it never changes the original. But a
 // later in-place change to the original leaks into every later use of the
-// copy. WithContext, and Session with Context, PrepareStmt, SkipHooks or
+// copy. WithContext(ctx), and Session with Context, PrepareStmt, SkipHooks or
 // NewDB, do not share: they clone the Statement (or start a new one) at once.
 //
 // Session(&gorm.Session{Initialized: true}) returns a clone==0 handle: the
@@ -275,4 +275,13 @@ func sessionAliasOfMergeWithImmutable(db, b *gorm.DB, c bool) {
 	cp := src.Session(&gorm.Session{})
 	b.Where("x").Find(&[]User{})
 	cp.Find(&[]User{}) // want `\*gorm\.DB reused: Session/Debug copy shares the Statement of a mutable root`
+}
+
+// gorm clones the Statement only for a context that is not nil, so
+// WithContext(nil) is a copy like Session(&gorm.Session{}) (#430).
+func withNilContextUsedAfterBranch(db *gorm.DB) {
+	q := db.Session(&gorm.Session{}).Where("tenant = 1")
+	ctxQ := q.WithContext(nil)
+	q.Where("active = 1").Find(&[]User{})
+	ctxQ.Count(new(int64)) // want `\*gorm\.DB reused: Session/Debug copy shares the Statement of a mutable root`
 }
