@@ -16,6 +16,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,31 +110,41 @@ func (r *Analysis) ApplyFixes(srcPath string) (original, fixed []byte, err error
 	if err != nil {
 		return nil, nil, err
 	}
-	results := r.results
+	var diags []analysis.Diagnostic
+	for _, result := range r.results {
+		diags = append(diags, result.Diagnostics...)
+	}
+	if len(diags) == 0 {
+		return original, bytes.Clone(original), nil
+	}
+	return original, ApplyEdits(r.results[0].Pass.Fset, srcPath, original, diags), nil
+}
 
+// ApplyEdits is ApplyFixes for diagnostics that come from another run than an
+// Analysis: it returns original, the content of srcPath, with every edit of
+// diags that targets srcPath applied.
+func ApplyEdits(fset *token.FileSet, srcPath string, original []byte, diags []analysis.Diagnostic) []byte {
 	type offsetEdit struct {
 		start, end int
 		newText    string
 	}
 	var edits []offsetEdit
-	for _, result := range results {
-		for _, diag := range result.Diagnostics {
-			for _, fix := range diag.SuggestedFixes {
-				for _, edit := range fix.TextEdits {
-					if result.Pass.Fset.File(edit.Pos).Name() != srcPath {
-						continue
-					}
-					edits = append(edits, offsetEdit{
-						start:   result.Pass.Fset.PositionFor(edit.Pos, false).Offset,
-						end:     result.Pass.Fset.PositionFor(edit.End, false).Offset,
-						newText: string(edit.NewText),
-					})
+	for _, diag := range diags {
+		for _, fix := range diag.SuggestedFixes {
+			for _, edit := range fix.TextEdits {
+				if fset.File(edit.Pos).Name() != srcPath {
+					continue
 				}
+				edits = append(edits, offsetEdit{
+					start:   fset.PositionFor(edit.Pos, false).Offset,
+					end:     fset.PositionFor(edit.End, false).Offset,
+					newText: string(edit.NewText),
+				})
 			}
 		}
 	}
 
-	fixed = bytes.Clone(original)
+	fixed := bytes.Clone(original)
 	// Ties are broken by end and text so that identical edits sit together.
 	slices.SortStableFunc(edits, func(a, b offsetEdit) int {
 		return cmp.Or(cmp.Compare(b.start, a.start), cmp.Compare(a.end, b.end), cmp.Compare(a.newText, b.newText))
@@ -141,7 +152,7 @@ func (r *Analysis) ApplyFixes(srcPath string) (original, fixed []byte, err error
 	for _, e := range slices.Compact(edits) {
 		fixed = slices.Replace(fixed, e.start, e.end, []byte(e.newText)...)
 	}
-	return original, fixed, nil
+	return fixed
 }
 
 // syncFixture compares srcPath's committed .golden file (the source with every

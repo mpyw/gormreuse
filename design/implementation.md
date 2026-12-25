@@ -153,6 +153,7 @@ gormreuse/
 ├── cgo_test.go                  # cgoUnavailable: why the cgofile fixtures cannot load
 ├── func_test.go                 # enclosingFuncName: the function declaration holding a position
 ├── convergence_test.go          # TestFixesConverge: one pass of fixes leaves no diagnostic
+├── fix_property_test.go         # TestPropertyFixSettles: repeated -fix runs over generated functions with loops and closures compile, add no report and settle
 ├── determinism_test.go          # TestDeterministicDiagnostics: same output on every run
 ├── limitation_test.go           # Known Limitations lists every [LIMITATION] fixture, here and in the README
 ├── docs_test.go                 # These notes name only code that exists; the README pins name the latest release
@@ -788,7 +789,6 @@ A use that may run more than once for one run of its root's definition reuses th
 | --- | --- |
 | The handler | Every root of a branch, of a call, a `go` or a `defer` (#306), a send or a store (#374) |
 | The suggested fixes | `usedAgainInLoop`, `changeSeenAfterEscape`, the Session of a reassignment in a loop. So a fix and the diagnostic agree |
-| `RunsAgain(block)` | Only whether a block can run after itself, for a loop-carried read (`mergedStoreReadTwice`) |
 
 `RepeatsAfter` is true when:
 
@@ -1143,7 +1143,7 @@ Limitations:
 
 - The single-root trace takes the first store, in block order, that has a root, as `tracePhi` does for the edges of a Phi (`traceStores`, #340).
 - A store made inside a closure other than a range-over-func body is not seen (`closureModifiesCaptured`). This also fixes `p := &q; *p = db.Where("y")`, which is a direct store to `q`'s `Alloc` (`reassignPointerDeref`).
-- The fix's `mergedEdges` still gives a Session to a store that may run before two reads of the variable. A store whose own reads need none can get a redundant one.
+- The fix's `mergedEdges` still gives a Session to a store that two reads of the variable may see, even when neither changes the value.
 - `mergedEdges` does not see the stores of a range-over-func body. Take a mutable value before the loop, as in `q := db.Model(&User{}); for k, v := range seq { q = q.Where(k, v) }; q.Count(&n); q.Find(&us)`. Then `-fix` adds a Session only at `Model` (`rangeFuncBodyStoreAfterIf`). The next run then reports the `Where` in the body, and its fix ends it with a Session. When the value before the loop is immutable, as in #341's `WithContext`, one run fixes it (`RangeFuncFilter` in `e2e/internal/fixsql`).
 
 <details><summary>History (#251, #303, #340)</summary>
@@ -2064,7 +2064,7 @@ When a function marked `//gormreuse:immutable-param` actually branches such a pa
 | A call in a package-level initializer, as in `var n = count(DB.Where("x"))` (#346) | Yes. The initializer belongs to the synthetic `init`, which is not in `SrcFuncs`. `RunSSA` analyzes it after the other functions and reports only its contract violations. Its reuse is not checked |
 | An interface method call, or a call through a func-typed parameter | No: there is no static callee (`contractInterface`) |
 
-The check asks `handler.BreaksImmutableParam` of each argument: it is bound to a parameter, and its `*gorm.DB`, directly or in an interface, has a mutable root. The parameter-root fix asks the same before it declares a function `immutable-param` (#245). `computeNeedsImmutableParam` decides whether the function branches the parameter, with counterfactual analyses.
+The check asks `handler.BreaksImmutableParam` of each argument: it is bound to a parameter, and its `*gorm.DB`, directly or in an interface, has a mutable root. The parameter-root fix asks the same before it declares a function `immutable-param` (#245). `computeNeedsImmutableParam` decides whether the function branches the parameter, with counterfactual analyses of the function and of each closure in it. Some reuses show only when a closure is analyzed by itself (#453).
 
 ### immutable-param body rule
 
@@ -2536,11 +2536,20 @@ Fixtures: `testdata/src/converge/merged_one_pass.go` holds the local roots, each
 
 </details>
 
+**Reads that no value gets twice (#453).** A value that merges with the root needs a fix only when two uses on one path may read it. Counting more gave a Session that nothing needed. For a parameter it gave a directive, which the next run reported redundant. Three rules decide:
+
+- **A captured variable.** `mergedStoreReachOf` follows the paths from a store up to the next stores. In `db = db.Where("a"); func() { db.First(&u) }(); db.Count(&n)` it finds no read of the parameter. A closure that is only called reads the variable at its calls. Any other may run at any time after its creation. The tracer reads a captured variable by the same rule (`closureObservedStores`).
+- **A Phi.** `mergeUsesConflict` asks whether one use can come after the other without a new value of the Phi. Two branches of an `if` do not conflict. A Phi uses the value on an edge, not in the block before it.
+- **A use that changes nothing.** `Session`, `Transaction` or a pure function before another use is no reuse (`mergeUseReads`).
+
+`mergedParamFixes` skips a parameter whose function is declared `immutable-param` already. Before, each run added one more directive. `testdata/src/converge/fix_captured_param.go` and `testdata/src/gormreuse/fix_declared_merge.go` hold the cases.
+
 Limitations:
 
 - The rules follow the CFG of one function, not the run-time order of deferred calls or closures. Those roots get the conservative Sessions above, some of them redundant.
 - A reassignment in a `for` statement's post statement is ordered before the body, so its root needs a second pass (`onePassForPost`, see [Known Limitations](#known-limitations)).
 - A Phi edge with no call of its own still gets no Session ([Fixes that compile](#fixes-that-compile)). A parameter edge gets its parameter fix (#343).
+- A statement that may read several mutable values is reported for the first one only. Fixing that one can bring up a report of the next, and `-fix` can take three runs (#454).
 - The walk back through a Phi chain is conservative: a value that is also read by `fmt.Println`, or whose `Error` is read, stops it. Such a root may need another pass (#343).
 
 <details><summary>The three defects #202 fixed</summary>
@@ -3127,6 +3136,7 @@ The failure message of `TestGoldenFiles` prints the same command. Rendering a `.
 | Test | Checks |
 | --- | --- |
 | `TestEachFixCompiles` | Applies each diagnostic's fix on its own to the same packages and to `converge`, and type-checks each variant of the package (#200) |
+| `TestPropertyFixSettles` | Runs `-fix` four times over 2,000 generated functions with loops, closures, hand-offs, `defer` and `go` (#428). The code must compile after each run. No run may add a report, and the second must be the last that changes anything. At most `fixPropertyKnown` functions may break the last two, in the way #454 explains, and none may need a fourth run |
 | `TestFixesConverge` | Applies the fixes to each fixture in `testdata/src/converge`, then lints the fixed output again. It analyzes the package once, and re-lints all the fixed files as one package |
 
 `TestFixesConverge` fails when the directory has no fixture, when a fixture's fixes change nothing, when the fixed output does not type-check, or when any diagnostic remains. So every fixture there must need a fix, and one pass of fixes must resolve all of it.

@@ -174,8 +174,7 @@
  // redundant: a store before two reads of a captured variable gets one.
  func cfRebindToMutable(db *gorm.DB) {
  	s := db.Session(&gorm.Session{})
--	q := s.Where("a")
-+	q := s.Where("a").Session(&gorm.Session{})
+ 	q := s.Where("a")
  	f := func() { q.Find(nil) }
  	q.Find(nil)
 -	q = s.Where("b")

@@ -727,8 +727,7 @@
  
  // chaosPolluteInLoop demonstrates pollution inside loop with nested ifs.
  func chaosPolluteInLoop(db *gorm.DB, items []int, threshold int) {
--	q := db.Where("base")
-+	q := db.Where("base").Session(&gorm.Session{})
+ 	q := db.Where("base")
  
  	for _, item := range items {
  		if item > threshold {
@@ -739,8 +738,7 @@
  				q.Find(nil)
  
  				if item > threshold*2 {
--					q = q.Where("double", item) // want `\*gorm\.DB reused: second branch from mutable root`
-+					q = q.Where("double", item).Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
+ 					q = q.Where("double", item) // want `\*gorm\.DB reused: second branch from mutable root`
  				}
  			}
  		}
@@ -751,8 +749,7 @@
  
  // chaosNestedLoopsWithPollution demonstrates nested loops with pollution.
  func chaosNestedLoopsWithPollution(db *gorm.DB, outer, inner []int) {
--	q := db.Where("base")
-+	q := db.Where("base").Session(&gorm.Session{})
+ 	q := db.Where("base")
  
  	for _, o := range outer {
 -		q = q.Where("outer", o)
@@ -827,8 +824,7 @@
 +		q = q.Where("a1").Session(&gorm.Session{})
  		q.Find(nil) // Pollute at level 1
  	} else {
--		q = q.Where("a2")
-+		q = q.Where("a2").Session(&gorm.Session{})
+ 		q = q.Where("a2")
  	}
  	// Phi1: q1 = Phi(polluted, clean)
  
@@ -838,15 +834,13 @@
 +		q = q.Where("b1").Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
  		q.Count(nil)
  	} else {
--		q = q.Where("b2") // want `\*gorm\.DB reused: second branch from mutable root`
-+		q = q.Where("b2").Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
+ 		q = q.Where("b2") // want `\*gorm\.DB reused: second branch from mutable root`
  	}
  	// Phi2: q2 = Phi(Phi1.Where.polluted, Phi1.Where)
  
  	// Level 3
  	if c {
--		q = q.Where("c1") // want `\*gorm\.DB reused: second branch from mutable root`
-+		q = q.Where("c1").Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
+ 		q = q.Where("c1") // want `\*gorm\.DB reused: second branch from mutable root`
  	} else {
 -		q = q.Where("c2") // want `\*gorm\.DB reused: second branch from mutable root`
 +		q = q.Where("c2").Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
@@ -1094,9 +1088,8 @@
  //gormreuse:immutable-param
  func chaosModernSwapLoop(db *gorm.DB, flags []bool) {
 -	q1 := db.Where("q1")
--	q2 := db.Where("q2")
 +	q1 := db.Where("q1").Session(&gorm.Session{})
-+	q2 := db.Where("q2").Session(&gorm.Session{})
+ 	q2 := db.Where("q2")
  
  	q1.Find(nil) // Pollute q1
  
@@ -1104,8 +1097,7 @@
  		if flag {
  			q1, q2 = q2, q1 // Swap back and forth
  		}
--		q1 = q1.Where("extend", flag) // want `\*gorm\.DB reused: second branch from mutable root`
-+		q1 = q1.Where("extend", flag).Session(&gorm.Session{}) // want `\*gorm\.DB reused: second branch from mutable root`
+ 		q1 = q1.Where("extend", flag) // want `\*gorm\.DB reused: second branch from mutable root`
  	}
  
  	q1.Count(nil) // want `\*gorm\.DB reused: second branch from mutable root`

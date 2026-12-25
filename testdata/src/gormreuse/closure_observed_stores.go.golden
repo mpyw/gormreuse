@@ -188,7 +188,7 @@ func cosStoreInLoop(db, other *gorm.DB, ids []int) {
 
 // cosStoreBeforeSpawn: the stores that reach the closure still count.
 func cosStoreBeforeSpawn(db *gorm.DB) {
-	q := db.Where("x").Session(&gorm.Session{})
+	q := db.Where("x")
 	q = q.Where("y").Session(&gorm.Session{})
 	go func() { q.Find(nil) }()
 	go func() { q.Count(nil) }() // want `\*gorm\.DB reused: second branch from mutable root`

@@ -283,14 +283,6 @@ func (r *Repeats) RepeatsAfter(use, def *ssa.BasicBlock) bool {
 	return r.repeatsAfter(use, r.liftRepeatDef(def))
 }
 
-// RunsAgain reports whether block, of r's function, may run again after
-// itself within one run of the function, as a loop body does. A value
-// defined there is defined again, and a use of the previous one, earlier in
-// the body, runs after it.
-func (r *Repeats) RunsAgain(block *ssa.BasicBlock) bool {
-	return r.loops.IsInLoop(block)
-}
-
 // repeatsAfter is RepeatsAfter for a def that is in r's function, in one
 // that declares it, or nil.
 func (r *Repeats) repeatsAfter(use, def *ssa.BasicBlock) bool {

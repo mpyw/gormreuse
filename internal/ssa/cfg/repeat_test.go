@@ -140,20 +140,6 @@ func f(n int) int {
 	}
 }
 
-func TestRunsAgain(t *testing.T) {
-	t.Parallel()
-	fn := buildFunc(t, "package p\nfunc f(n int) int { s := 0; for i := 0; i < n; i++ { s += i }; return s }", "f")
-	a := NewAnalyzer()
-	info := a.DetectLoops(fn)
-	r := a.Repeats(fn)
-	if r.RunsAgain(fn.Blocks[0]) {
-		t.Error("entry: RunsAgain = true, want false")
-	}
-	if !r.RunsAgain(repeatTestLoopBlock(t, fn, info)) {
-		t.Error("loop body: RunsAgain = false, want true")
-	}
-}
-
 // repeatTestLoopBlock returns the first block of fn in a loop.
 func repeatTestLoopBlock(t *testing.T, fn *ssa.Function, info *LoopInfo) *ssa.BasicBlock {
 	t.Helper()

@@ -154,11 +154,7 @@ func computeNeedsImmutableParam(
 		// it redundant would delete a directive it may need (#315).
 		if !guard.run("immutable-param", fn, func() {
 			// Counterfactual: analyze fn with its parameters treated as mutable.
-			cf := ssautil.NewAnalyzer(fn, counterfactual, nil, cfgs)
-			if slices.ContainsFunc(cf.Analyze(), func(v pollution.Violation) bool {
-				p, ok := v.Root.(*ssa.Parameter)
-				return ok && p.Parent() == fn
-			}) {
+			if immutableParamReusedIn(fn, fn, counterfactual, cfgs, skip) {
 				needs[fn] = true
 			}
 		}) {
@@ -166,6 +162,22 @@ func computeNeedsImmutableParam(
 		}
 	}
 	return needs
+}
+
+// immutableParamReusedIn reports whether the analysis of body, or of a closure
+// in it, finds a reuse of a parameter of fn. The run analyzes each closure by
+// itself too, and only that finds some reuses: two uses in a closure that is
+// stored and called once share the call's position in fn (#68).
+func immutableParamReusedIn(fn, body *ssa.Function, rt *tracer.RootTracer, cfgs *cfg.Analyzer, skip func(*ssa.Function) bool) bool {
+	if skip(body) {
+		return false
+	}
+	return slices.ContainsFunc(ssautil.NewAnalyzer(body, rt, nil, cfgs).Analyze(), func(v pollution.Violation) bool {
+		p, ok := v.Root.(*ssa.Parameter)
+		return ok && p.Parent() == fn
+	}) || slices.ContainsFunc(body.AnonFuncs, func(anon *ssa.Function) bool {
+		return immutableParamReusedIn(fn, anon, rt, cfgs, skip)
+	})
 }
 
 // reportRedundantImmutableParam flags //gormreuse:immutable-param directives that
