@@ -3,6 +3,7 @@ a source reaches a target on another arm
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/internal/ssa/pollution/tracker.go b/internal/ssa/pollution/tracker.go
+index daf33120c741..ecf571693a87 100644
 --- a/internal/ssa/pollution/tracker.go
 +++ b/internal/ssa/pollution/tracker.go
 @@ -819,7 +819,7 @@

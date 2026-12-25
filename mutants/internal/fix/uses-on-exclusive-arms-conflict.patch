@@ -3,6 +3,7 @@ uses on exclusive arms conflict
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/internal/fix/use.go b/internal/fix/use.go
+index 6f57c5b3822e..f1e4df47054c 100644
 --- a/internal/fix/use.go
 +++ b/internal/fix/use.go
 @@ -92,7 +92,7 @@

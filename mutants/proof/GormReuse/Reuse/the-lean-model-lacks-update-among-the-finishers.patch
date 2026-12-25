@@ -3,6 +3,7 @@ the Lean model lacks Update among the finishers
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/proof/GormReuse/Reuse/Fix.lean b/proof/GormReuse/Reuse/Fix.lean
+index f27816964118..f5a16328a848 100644
 --- a/proof/GormReuse/Reuse/Fix.lean
 +++ b/proof/GormReuse/Reuse/Fix.lean
 @@ -66,7 +66,7 @@

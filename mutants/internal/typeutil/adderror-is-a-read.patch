@@ -6,6 +6,7 @@ gorm's runtime, ported in Lean, does with it.
 Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
 
 diff --git a/internal/typeutil/gorm.go b/internal/typeutil/gorm.go
+index 3aa93bb3248a..e61094ba9d7b 100644
 --- a/internal/typeutil/gorm.go
 +++ b/internal/typeutil/gorm.go
 @@ -253,7 +253,7 @@

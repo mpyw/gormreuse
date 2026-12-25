@@ -3,6 +3,7 @@ a closure is not searched for a reuse of its function's parameter
 Check: go test -count=1 -run TestPropertyFixSettles .
 
 diff --git a/internal/immutable.go b/internal/immutable.go
+index afdbb2ef8189..05b5ce1f6cbf 100644
 --- a/internal/immutable.go
 +++ b/internal/immutable.go
 @@ -175,7 +175,7 @@

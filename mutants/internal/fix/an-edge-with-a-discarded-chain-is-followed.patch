@@ -3,6 +3,7 @@ an edge with a discarded chain is followed
 Check: go test -count=1 -run TestGoldenFiles .
 
 diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..af8a5a41198c 100644
 --- a/internal/fix/merge.go
 +++ b/internal/fix/merge.go
 @@ -290,7 +290,7 @@

@@ -3,6 +3,7 @@ a directive that the function needs is redundant
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/internal/immutable.go b/internal/immutable.go
+index afdbb2ef8189..fdd355d4b4f1 100644
 --- a/internal/immutable.go
 +++ b/internal/immutable.go
 @@ -222,7 +222,7 @@

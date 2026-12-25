@@ -3,6 +3,7 @@ a declared function gets a second directive
 Check: go test -count=1 -run TestGoldenFiles .
 
 diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..94d6f6917f4b 100644
 --- a/internal/fix/merge.go
 +++ b/internal/fix/merge.go
 @@ -70,7 +70,7 @@

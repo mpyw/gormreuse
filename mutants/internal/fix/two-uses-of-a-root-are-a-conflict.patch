@@ -3,6 +3,7 @@ two uses of a root are a conflict
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/internal/fix/session.go b/internal/fix/session.go
+index 4cfd7e0f6e9e..0287b98437e7 100644
 --- a/internal/fix/session.go
 +++ b/internal/fix/session.go
 @@ -112,7 +112,7 @@

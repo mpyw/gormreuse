@@ -7,6 +7,7 @@ finds it.
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/proof/GormReuse/Reuse/Verdict.lean b/proof/GormReuse/Reuse/Verdict.lean
+index 779791aee28c..ffa10b02bed1 100644
 --- a/proof/GormReuse/Reuse/Verdict.lean
 +++ b/proof/GormReuse/Reuse/Verdict.lean
 @@ -86,7 +86,6 @@

@@ -5,6 +5,7 @@ The bug is in a method's body, or in a citation, that no proof reads.
 Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
 
 diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+index 4b0488a08cfd..15a8711c1541 100644
 --- a/proof/GormReuse/Gorm/Methods.lean
 +++ b/proof/GormReuse/Gorm/Methods.lean
 @@ -52,7 +52,7 @@

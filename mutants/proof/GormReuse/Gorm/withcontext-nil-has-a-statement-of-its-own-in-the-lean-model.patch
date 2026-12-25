@@ -6,6 +6,7 @@ leaves every class and every proof as it is, so only the run finds it.
 Check: go -C e2e/internal test -tags leanmodel -count=1 -run TestRuntimeAgreesWithLean .
 
 diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+index 4b0488a08cfd..dedced376f08 100644
 --- a/proof/GormReuse/Gorm/Methods.lean
 +++ b/proof/GormReuse/Gorm/Methods.lean
 @@ -127,7 +127,7 @@

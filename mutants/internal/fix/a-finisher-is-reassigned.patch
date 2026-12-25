@@ -3,6 +3,7 @@ a finisher is reassigned
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
+index 71803f77b71b..0848042d6f12 100644
 --- a/internal/fix/reassign.go
 +++ b/internal/fix/reassign.go
 @@ -214,7 +214,7 @@

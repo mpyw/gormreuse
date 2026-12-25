@@ -3,6 +3,7 @@ grmodel misnames a kind
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..e552987d9a9a 100644
 --- a/proof/GormReuse/Reuse/Wire.lean
 +++ b/proof/GormReuse/Reuse/Wire.lean
 @@ -141,7 +141,7 @@

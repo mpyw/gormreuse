@@ -3,6 +3,7 @@ an edge whose chain ends in _ gets no Session
 Check: go test -count=1 -run TestFixesConverge .
 
 diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..d05b31f95f0f 100644
 --- a/internal/fix/merge.go
 +++ b/internal/fix/merge.go
 @@ -290,7 +290,7 @@

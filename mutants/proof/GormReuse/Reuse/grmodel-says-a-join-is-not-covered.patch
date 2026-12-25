@@ -6,6 +6,7 @@ The paths of the theorem about the SQL of the fixed program
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..1f0e57ca9199 100644
 --- a/proof/GormReuse/Reuse/Wire.lean
 +++ b/proof/GormReuse/Reuse/Wire.lean
 @@ -192,7 +192,7 @@

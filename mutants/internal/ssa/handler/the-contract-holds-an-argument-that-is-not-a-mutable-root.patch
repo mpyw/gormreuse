@@ -3,6 +3,7 @@ the contract holds an argument that is not a mutable root
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+index 1e9cdfed5b70..4506e869e21a 100644
 --- a/internal/ssa/handler/call.go
 +++ b/internal/ssa/handler/call.go
 @@ -737,7 +737,7 @@

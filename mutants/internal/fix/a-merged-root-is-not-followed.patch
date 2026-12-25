@@ -7,6 +7,7 @@ for a merged one to what the model says of the rest.
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..41cfb478c1ec 100644
 --- a/internal/fix/merge.go
 +++ b/internal/fix/merge.go
 @@ -32,7 +32,7 @@

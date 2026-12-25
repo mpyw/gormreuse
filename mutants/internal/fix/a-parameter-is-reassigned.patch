@@ -3,6 +3,7 @@ a parameter is reassigned
 Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
 
 diff --git a/internal/fix/param.go b/internal/fix/param.go
+index 8dd1d871ed2d..2b93ba37a8e7 100644
 --- a/internal/fix/param.go
 +++ b/internal/fix/param.go
 @@ -130,7 +130,7 @@

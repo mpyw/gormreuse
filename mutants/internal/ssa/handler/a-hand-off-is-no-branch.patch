@@ -5,6 +5,7 @@ The rule looks like a detail, but it keeps the analyzer from a missed bug.
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+index 1e9cdfed5b70..18988a8e9bbe 100644
 --- a/internal/ssa/handler/call.go
 +++ b/internal/ssa/handler/call.go
 @@ -607,7 +607,7 @@

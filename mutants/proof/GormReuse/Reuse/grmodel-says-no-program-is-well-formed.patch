@@ -7,6 +7,7 @@ counts no report that the hypotheses of reuse_real hold for, must trip it.
 Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
 
 diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..b52e8b846e92 100644
 --- a/proof/GormReuse/Reuse/Wire.lean
 +++ b/proof/GormReuse/Reuse/Wire.lean
 @@ -161,7 +161,7 @@
