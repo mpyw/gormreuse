@@ -222,10 +222,10 @@ def Prog.topSessions (p : Prog) : List Entry :=
 def Prog.fixedEntries (p : Prog) : List Entry :=
   p.topSessions ++ p.entries.flatMap p.fixEntry
 
-def Prog.fixedCtx (p : Prog) (g : Guards := Guards.all) : Ctx :=
-  ⟨p.fixedEntries, p.params, !p.immutableParam, g⟩
+def Prog.fixedCtx (p : Prog) : Ctx :=
+  ⟨p.fixedEntries, p.params, !p.immutableParam⟩
 
-def Prog.fixedVerdict (p : Prog) (g : Guards := Guards.all) : List Report :=
-  (p.fixedCtx g).analyze (fun _ => false)
+def Prog.fixedVerdict (p : Prog) : List Report :=
+  p.fixedCtx.analyze (fun _ => false)
 
 end GormReuse.Reuse

@@ -14,7 +14,7 @@ of method, as theorems about the port in `Instance.lean`:
 | Other reads | `Transaction` and `ToSQL` write no Statement that exists, and give their callback a `clone > 0` instance, or a copy | `transaction_kept`, `toSQL_kept` |
 | State only | `AddError`, `Commit` and `Rollback` write no Statement | `addError_stmts`, `endTx_stmts` |
 
-`Runtime.lean` runs sequences of these calls, and has the witnesses.
+`Runtime.lean` runs sequences of these calls.
 -/
 
 namespace GormReuse.Gorm
@@ -134,12 +134,6 @@ theorem sessionBase_dbs_new (h : Heap) (a : Nat) (cfg : Session) :
     simp [sessionBase, Session.forks, Heap.cloneStmt, Heap.setCtx, Heap.setCloneTwo,
       Heap.addDB, Heap.addStmt, Heap.modifyDB, Heap.modifyStmt, upd]
 
-theorem sessionBase_nd (h : Heap) (a : Nat) (cfg : Session) :
-    (sessionBase h a cfg).nd = h.nd + 1 := by
-  cases_cfg cfg <;>
-    simp [sessionBase, Session.forks, Heap.cloneStmt, Heap.setCtx, Heap.setCloneTwo,
-      Heap.addDB, Heap.addStmt, Heap.modifyDB, Heap.modifyStmt]
-
 theorem sessionBase_ns (h : Heap) (a : Nat) (cfg : Session) :
     (sessionBase h a cfg).ns = if cfg.forks then h.ns + 1 else h.ns := by
   cases_cfg cfg <;>
@@ -162,13 +156,6 @@ theorem sessionBase_clauses (h : Heap) (a : Nat) (cfg : Session) :
     ((sessionBase h a cfg).stmts ((sessionBase h a cfg).dbs h.nd).stmt).clauses
       = (h.stmts (h.dbs a).stmt).clauses := by
   cases_cfg cfg <;>
-    simp [sessionBase, Session.forks, Heap.cloneStmt, Heap.setCtx, Heap.setCloneTwo,
-      Heap.addDB, Heap.addStmt, Heap.modifyDB, Heap.modifyStmt, upd]
-
-/-- A Statement that `Context` wrote has a `Context`. -/
-theorem sessionBase_ctx (h : Heap) (a : Nat) (cfg : Session) (hc : cfg.ctx = true) :
-    ((sessionBase h a cfg).stmts ((sessionBase h a cfg).dbs h.nd).stmt).ctx = true := by
-  cases_cfg cfg <;> simp at hc <;>
     simp [sessionBase, Session.forks, Heap.cloneStmt, Heap.setCtx, Heap.setCloneTwo,
       Heap.addDB, Heap.addStmt, Heap.modifyDB, Heap.modifyStmt, upd]
 
@@ -289,11 +276,6 @@ theorem session_copy_chain (h : Heap) (a : Nat) (cfg : Session) (hi : cfg.initia
   rw [this, hr, hcl]
   simp [hn]
 
-/-- `WithContext` changes no Statement that exists. -/
-theorem withContext_kept (h : Heap) (a : Nat) (ctx : Bool) :
-    h.StmtsKept (withContext h a ctx).1 ∧ h.DBsKept (withContext h a ctx).1 :=
-  session_kept h a _
-
 /-- `WithContext(ctx)` clones the Statement at the call (gorm.go:291-294), so
 the result points at one of its own. -/
 theorem withContext_forks (h : Heap) (a : Nat) :
@@ -307,15 +289,6 @@ does. The analyzer trusts `WithContext(ctx)`, see `design/implementation.md`
 theorem withContext_nil_shares (h : Heap) (a : Nat) :
     ((withContext h a false).1.dbs h.nd).stmt = (h.dbs a).stmt :=
   session_shares h a { ctx := false } rfl rfl
-
-theorem withContext_clone (h : Heap) (a : Nat) (ctx : Bool) :
-    (withContext h a ctx).2 = h.nd
-      ∧ ((withContext h a ctx).1.dbs h.nd).clone = .two :=
-  session_clone h a { ctx } rfl
-
-theorem withContext_chain_kept (h : Heap) (a : Nat) (ctx : Bool) (c : Clause) :
-    h.StmtsKept (chain (withContext h a ctx).1 (withContext h a ctx).2 c).1 :=
-  session_chain_kept h a { ctx } rfl c
 
 /-- `Debug` changes no Statement that exists, on any receiver
 (gorm.go:368-374). -/
@@ -382,16 +355,6 @@ theorem openDB_chain_kept (h : Heap) (c : Clause) :
     h.StmtsKept (chain (openDB h).1 (openDB h).2 c).1 :=
   chain_kept_of_cloned (openDB_result h).2.2.2.1 _ c (by
     rw [(openDB_result h).1, (openDB_result h).2.1]; simp)
-
-/-- A chain from a fresh `Open` gives the same clauses however many chains
-came before it. -/
-theorem openDB_chain_clauses (h : Heap) (c : Clause) :
-    (chain (openDB h).1 (openDB h).2 c).1.clausesOf (chain (openDB h).1 (openDB h).2 c).2 = [c] := by
-  have hc : ((openDB h).1.dbs (openDB h).2).clone ≠ .zero := by
-    rw [(openDB_result h).1, (openDB_result h).2.1]; simp
-  have := (chain_cloned_clauses (openDB h).1 (openDB h).2 c hc).2.2
-  rw [this, (openDB_result h).1, (openDB_result h).2.1]
-  simp
 
 theorem getInstance_kept (h : Heap) (a : Nat) :
     h.StmtsKept (getInstance h a).1 ∧ h.DBsKept (getInstance h a).1 := by
@@ -600,16 +563,6 @@ theorem Body.run_kept {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd) (b : Body
   | addErrorCall e => exact ⟨Nat.le_refl _, fun _ _ => rfl⟩
   | stateRead => exact .refl h
   | endTxCall ok => exact ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
-/-- A chain method on a `clone == 0` receiver writes its Statement, and no
-other body that keeps the Statements does (the converse of `Body.run_kept`,
-for the chain). -/
-theorem chainCall_writes {h : Heap} (hw : h.Wf) {a : Nat} (ha : a < h.nd)
-    (hc : (h.dbs a).clone = .zero) (c : Clause) (ret : Bool) :
-    ¬ h.StmtsKept (Body.run (.chainCall c ret) h a).heap := by
-  intro hk
-  have := (chain_writes_receiver_iff hw ha c).2 hc
-  exact this (hk.2 _ (hw.2 a ha))
 
 /-! ### Two chains from one receiver -/
 

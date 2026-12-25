@@ -251,10 +251,7 @@ theorem Trk.branchUse_inv {x : Ctx} {e : Entry} {v : Val} (a : At x e v) {t : Tr
 
 theorem Trk.recordAlias_inv {x : Ctx} {t : Trk} (ht : t.Inv x) (v : Val) (u : Use) :
     (x.recordAlias v u t).Inv x := by
-  unfold Ctx.recordAlias
-  split
-  · exact ⟨ht.pol, ht.rd, ht.asg, ht.may, ht.found⟩
-  · exact ht
+  exact ⟨ht.pol, ht.rd, ht.asg, ht.may, ht.found⟩
 
 theorem Trk.handleCall_inv {x : Ctx} {e : Entry} {c : Call} (he : e ∈ x.entries)
     (hop : e.op = .call c) {t : Trk} (ht : t.Inv x) : (x.handleCall c e t).Inv x := by
@@ -279,7 +276,7 @@ theorem Trk.handleHandRest_inv {x : Ctx} {e : Entry} {src : Val} (a : At x e src
     | nil => exact ht
     | cons r rest =>
       simp only
-      have h3 : ∀ t' : Trk, t'.Inv x → (if x.g.contract && needs && (x.rootOf x.fuel src).isSome then
+      have h3 : ∀ t' : Trk, t'.Inv x → (if needs && (x.rootOf x.fuel src).isSome then
           { t' with found := t'.found ++ [⟨Kind.contract, id, none, none⟩] } else t').Inv x := by
         intro t' ht'
         split
@@ -290,9 +287,8 @@ theorem Trk.handleHandRest_inv {x : Ctx} {e : Entry} {src : Val} (a : At x e src
           · simp at hk
         · exact ht'
       have h4 := h3 _ ht
-      split
-      · rw [← hr]; exact Trk.branchUse_inv a h4 _
-      · exact h4
+      rw [← hr]
+      exact Trk.branchUse_inv a h4 _
 
 theorem Trk.handleHand_inv {x : Ctx} {e : Entry} {id src : Nat} {c : Callee} {needs : Bool}
     (he : e ∈ x.entries) (hop : e.op = .hand id src c) {t : Trk} (ht : t.Inv x) :
@@ -481,9 +477,9 @@ theorem Ctx.reuse_origin (x : Ctx) (needs : Callee → Bool) {rep : Report}
     · exact h'
   exact Trk.reuse_origin hinv hall hk
 
-theorem Prog.reuse_origin (p : Prog) (g : Guards) (needs : Callee → Bool) {rep : Report}
-    (h : rep ∈ p.analyze g needs) (hk : rep.kind = Kind.reuse) :
-    (p.ctx g).FoundOrigin rep ∨ (p.ctx g).ReuseOrigin rep :=
-  Ctx.reuse_origin (p.ctx g) needs h hk
+theorem Prog.reuse_origin (p : Prog) (needs : Callee → Bool) {rep : Report}
+    (h : rep ∈ p.analyze needs) (hk : rep.kind = Kind.reuse) :
+    p.ctx.FoundOrigin rep ∨ p.ctx.ReuseOrigin rep :=
+  Ctx.reuse_origin p.ctx needs h hk
 
 end GormReuse.Reuse

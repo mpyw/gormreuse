@@ -3220,6 +3220,7 @@ The `e2e/internal/` directory holds tests that verify actual GORM SQL behavior w
 | `scopes_session_test.go` | Which Session-family calls inside a `Scopes` callback leak the transaction (go-gorm/gorm#7592): only a returned one. Also the exceptions in [Session and Debug copies](#session-and-debug-copies): a `Session()`/`Debug()` copy of a mid-chain value sees later changes to it, and `Session{Initialized: true}` returns a mid-chain value |
 | `subquery_test.go` | A subquery, group condition or Joins condition argument is only read. A change to it before the outer query runs leaks into that query ([Subquery and condition arguments](#subquery-and-condition-arguments)) |
 | `fixsql_test.go` | Suggested fixes keep every condition the code applied ([Discarded statements](#discarded-statements-under-a-session-fix)) |
+| `runtime_lean_test.go` | With the `leanmodel` tag: generated calls give the same result on gorm and on the Lean port of gorm (`proof/GormReuse/Gorm`) |
 | `TestFixsqlCasesCoverBefore` | Fails when an exported function of `fixsql/before` is in no case list. A topic's test file registers its cases with `registerFixsqlCases` |
 
 `gorm_stub_test.go` checks the gorm stub in `testdata/src/gorm.io/gorm` against the real gorm, since Dependabot bumps only the real one:

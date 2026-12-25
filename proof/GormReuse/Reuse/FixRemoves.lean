@@ -299,26 +299,26 @@ withheld for. The fix of `internal/fix` is made for a merged root too
 (merge.go), and the port is not (`Prog.fixedRoot`): what the port says is that
 the report of a root that is not merged is gone. A program with no such root has
 no report after the fix. -/
-theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
-    (hrep : rep ∈ p.fixedVerdict g) (hk : rep.kind = Kind.reuse) :
+theorem Prog.fix_removes (hf : p.Family) {rep : Report}
+    (hrep : rep ∈ p.fixedVerdict) (hk : rep.kind = Kind.reuse) :
     ∃ r, rep.root = some r ∧ ((p.reuses r = true ∧ p.withheld r = true) ∨ r ∈ p.phiEdgeVals) := by
-  rcases Ctx.reuse_origin (p.fixedCtx g) (fun _ => false) hrep hk with
+  rcases Ctx.reuse_origin p.fixedCtx (fun _ => false) hrep hk with
     ⟨e, he, v, r, hv, _, hroot, hdrop⟩ | ⟨es, hes, et, het, vs, vt, r, sid, hvs, hvt, _, _, hroot,
       _, hrs, hrt, hpos, hreach⟩
   · refine ⟨r, hroot, Or.inr ?_⟩
     by_cases hv' : p.IsOrig v
-    · rw [Prog.mutableRoots_orig g hf hv'] at hdrop; simp at hdrop
-    · exact Prog.mutableRoots_nonorig g hf hv' (List.mem_of_mem_drop hdrop)
+    · rw [Prog.mutableRoots_orig hf hv'] at hdrop; simp at hdrop
+    · exact Prog.mutableRoots_nonorig hf hv' (List.mem_of_mem_drop hdrop)
   · refine ⟨r, hroot, ?_⟩
     refine (Classical.em (p.IsOrig vs)).elim (fun hos => ?_)
-      (fun hos => Or.inr (Prog.mutableRoots_nonorig g hf hos hrs))
+      (fun hos => Or.inr (Prog.mutableRoots_nonorig hf hos hrs))
     refine (Classical.em (p.IsOrig vt)).elim (fun hot => ?_)
-      (fun hot => Or.inr (Prog.mutableRoots_nonorig g hf hot hrt))
+      (fun hot => Or.inr (Prog.mutableRoots_nonorig hf hot hrt))
     have hvsr : vs = r := by
-      rw [Prog.mutableRoots_orig g hf hos] at hrs
+      rw [Prog.mutableRoots_orig hf hos] at hrs
       exact (List.mem_singleton.1 hrs).symm
     have hvtr : vt = r := by
-      rw [Prog.mutableRoots_orig g hf hot] at hrt
+      rw [Prog.mutableRoots_orig hf hot] at hrt
       exact (List.mem_singleton.1 hrt).symm
     have hvs' : es.operand = some r := hvsr ▸ hvs
     have hvt' : et.operand = some r := hvtr ▸ hvt
@@ -360,11 +360,11 @@ theorem Prog.fix_removes (hf : p.Family) (g : Guards) {rep : Report}
 
 /-- The fix is offered for every root that the original reuses. A `reuse`
 report that remains is on a root that a `Phi` merges. -/
-theorem Prog.fix_removes_offered_merged (hf : p.Family) (g : Guards)
+theorem Prog.fix_removes_offered_merged (hf : p.Family)
     (hoffer : ∀ r, p.reuses r = true → p.withheld r = false) {rep : Report}
-    (hrep : rep ∈ p.fixedVerdict g) (hk : rep.kind = Kind.reuse) :
+    (hrep : rep ∈ p.fixedVerdict) (hk : rep.kind = Kind.reuse) :
     ∃ r, rep.root = some r ∧ r ∈ p.phiEdgeVals := by
-  obtain ⟨r, hr, h⟩ := Prog.fix_removes hf g hrep hk
+  obtain ⟨r, hr, h⟩ := Prog.fix_removes hf hrep hk
   refine ⟨r, hr, ?_⟩
   rcases h with ⟨hre, hw⟩ | h
   · rw [hoffer r hre] at hw
@@ -373,11 +373,11 @@ theorem Prog.fix_removes_offered_merged (hf : p.Family) (g : Guards)
 
 /-- The fix is offered for every root that the original reuses, and no `Phi`
 merges a value: the fixed program has no `reuse` report. -/
-theorem Prog.fix_removes_offered (hf : p.Family) (g : Guards)
+theorem Prog.fix_removes_offered (hf : p.Family)
     (hoffer : ∀ r, p.reuses r = true → p.withheld r = false) (hflat : p.phiEdgeVals = [])
-    {rep : Report} (hrep : rep ∈ p.fixedVerdict g) : rep.kind ≠ Kind.reuse := by
+    {rep : Report} (hrep : rep ∈ p.fixedVerdict) : rep.kind ≠ Kind.reuse := by
   intro hk
-  obtain ⟨r, _, hm⟩ := Prog.fix_removes_offered_merged hf g hoffer hrep hk
+  obtain ⟨r, _, hm⟩ := Prog.fix_removes_offered_merged hf hoffer hrep hk
   rw [hflat] at hm
   exact absurd hm (by simp)
 

@@ -160,6 +160,13 @@ jobs:
           GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
         run: go test -tags leanmodel -count=1 -v ./internal/typeutil
 
+      # The Lean port of gorm and gorm itself, run on the same generated calls.
+      - name: Compare gorm with the Lean model
+        working-directory: e2e/internal
+        env:
+          GRM_LEAN_MODEL: ${{ github.workspace }}/proof/.lake/build/bin/grmodel
+        run: go test -tags leanmodel -count=1 -v -run TestRuntimeAgreesWithLean .
+
       # The reports of the analyzer on generated programs, as Go, and of the
       # Lean model, as JSON, must be the same.
       - name: Compare the reports on generated programs with the Lean model

@@ -31,3 +31,6 @@ Thumbs.db
 
 # Lean
 proof/.lake/
+
+# Failures that rapid saves
+testdata/rapid/

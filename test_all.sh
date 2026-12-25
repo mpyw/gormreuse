@@ -63,6 +63,10 @@ echo "=== Comparing the Go method classes with the Lean model ==="
 GRM_LEAN_MODEL="$PWD/proof/.lake/build/bin/grmodel" go test -tags leanmodel -count=1 ./internal/typeutil
 
 echo ""
+echo "=== Comparing gorm with the Lean model ==="
+(cd e2e/internal && GRM_LEAN_MODEL="$PWD/../../proof/.lake/build/bin/grmodel" go test -tags leanmodel -count=1 -run TestRuntimeAgreesWithLean .)
+
+echo ""
 echo "=== Seeding bugs ==="
 ./scripts/controls.sh
 

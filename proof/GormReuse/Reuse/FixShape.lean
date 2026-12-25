@@ -242,9 +242,9 @@ theorem Prog.sessionCall_mutable (id v : Nat) : (p.sessionCall id v).effect.retu
 def Prog.IsOrig (p : Prog) (v : Val) : Prop :=
   v ∈ p.params ∨ ∃ o c, (o, c) ∈ p.calls ∧ c.dst = v
 
-theorem Prog.fixedCtx_entries (g : Guards) : (p.fixedCtx g).entries = p.fixedEntries := rfl
-theorem Prog.fixedCtx_params (g : Guards) : (p.fixedCtx g).params = p.params := rfl
-theorem Prog.fixedCtx_mutable (g : Guards) (hf : p.Family) : (p.fixedCtx g).mutableParams = true := by
+theorem Prog.fixedCtx_entries : p.fixedCtx.entries = p.fixedEntries := rfl
+theorem Prog.fixedCtx_params : p.fixedCtx.params = p.params := rfl
+theorem Prog.fixedCtx_mutable (hf : p.Family) : p.fixedCtx.mutableParams = true := by
   simp [Prog.fixedCtx, hf.mutable]
 
 /-- A call of the fixed program that makes a value of the original is a call of
@@ -267,23 +267,23 @@ theorem Prog.fixed_dst_orig (hf : p.Family) {e : Entry} (he : e ∈ p.fixedEntri
     rw [hop] at hm₀
     cases hm₀.2
 
-theorem Prog.exact_orig (g : Guards) (hf : p.Family) {v : Val} (hv : p.IsOrig v) (n : Nat) :
-    (p.fixedCtx g).exact (n + 1) v v = true := by
+theorem Prog.exact_orig (hf : p.Family) {v : Val} (hv : p.IsOrig v) (n : Nat) :
+    p.fixedCtx.exact (n + 1) v v = true := by
   unfold Ctx.exact
-  by_cases hp : (p.fixedCtx g).params.contains v = true
+  by_cases hp : p.fixedCtx.params.contains v = true
   · simp only [hp, ↓reduceIte]
-    simp [Prog.fixedCtx_mutable g hf]
+    simp [Prog.fixedCtx_mutable hf]
   · simp only [hp, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨o, c, ho, hc⟩ : ∃ o c, (o, c) ∈ p.calls ∧ c.dst = v := by
       rcases hv with h | h
       · exact absurd (by simpa [Prog.fixedCtx_params] using h) hp
       · exact h
-    have hex : ∃ x ∈ (p.fixedCtx g).entries, (x.dst == some v) = true := by
+    have hex : ∃ x ∈ p.fixedCtx.entries, (x.dst == some v) = true := by
       refine ⟨p.fixCall o c, ?_, ?_⟩
       · exact (Prog.mem_fixedEntries hf).2 (Or.inl ⟨o, c, ho, rfl⟩)
       · simp [Entry.dst, Prog.fixCall, hc]
     obtain ⟨e, hde⟩ := Option.isSome_iff_exists.1 (List.find?_isSome.2 hex)
-    have hdef : (p.fixedCtx g).defOf v = some e := hde
+    have hdef : p.fixedCtx.defOf v = some e := hde
     obtain ⟨hmem, hdst⟩ := Ctx.defOf_spec hdef
     obtain ⟨o', c', ho', hc', rfl⟩ := Prog.fixed_dst_orig hf hmem hdst ho hc
     obtain ⟨hcls, hbody⟩ := hf.chain o' (Prog.mem_calls.1 ho').1 c' (Prog.mem_calls.1 ho').2
@@ -291,9 +291,9 @@ theorem Prog.exact_orig (g : Guards) (hf : p.Family) {v : Val} (hv : p.IsOrig v)
     simp only [hdef, Prog.fixCall, hcls']
     simp [hc', hbody]
 
-theorem Prog.mutableRoots_orig (g : Guards) (hf : p.Family) {v : Val} (hv : p.IsOrig v) :
-    (p.fixedCtx g).mutableRoots v = [v] :=
-  Ctx.exact_mutableRoots (Prog.exact_orig g hf hv _)
+theorem Prog.mutableRoots_orig (hf : p.Family) {v : Val} (hv : p.IsOrig v) :
+    p.fixedCtx.mutableRoots v = [v] :=
+  Ctx.exact_mutableRoots (Prog.exact_orig hf hv _)
 
 theorem Prog.mem_phiEdgeVals {e : Entry} (he : e ∈ p.entries) {d i : Nat} {es : List Edge}
     (hop : e.op = .phi d i es) {x : Val} (hx : x ∈ es.map (·.1)) : x ∈ p.phiEdgeVals := by
@@ -303,16 +303,16 @@ theorem Prog.mem_phiEdgeVals {e : Entry} (he : e ∈ p.entries) {d i : Nat} {es 
 /-- The roots that the analyzer finds for a value that a `Phi` merges, or for
 the `Phi` that merges it, are values that a `Phi` merges. A value that is not
 merged has the roots of the original (`mutableRoots_orig`), or none. -/
-theorem Prog.roots_of_merged (g : Guards) (hf : p.Family) (n : Nat) :
+theorem Prog.roots_of_merged (hf : p.Family) (n : Nat) :
     ∀ {e : Val}, e ∈ p.phiEdgeVals →
-      (∀ r, (p.fixedCtx g).rootOf n e = some r → r ∈ p.phiEdgeVals)
-      ∧ (∀ r, r ∈ (p.fixedCtx g).allRoots n e → r ∈ p.phiEdgeVals) := by
+      (∀ r, p.fixedCtx.rootOf n e = some r → r ∈ p.phiEdgeVals)
+      ∧ (∀ r, r ∈ p.fixedCtx.allRoots n e → r ∈ p.phiEdgeVals) := by
   induction n with
   | zero => intro e _; simp [Ctx.rootOf, Ctx.allRoots]
   | succ n ih =>
     intro e he
-    by_cases hp : (p.fixedCtx g).params.contains e = true
-    · have hmut := Prog.fixedCtx_mutable g hf
+    by_cases hp : p.fixedCtx.params.contains e = true
+    · have hmut := Prog.fixedCtx_mutable hf
       refine ⟨fun r hr => ?_, fun r hr => ?_⟩
       · unfold Ctx.rootOf at hr
         simp only [hp, hmut, ↓reduceIte, Option.some.injEq] at hr
@@ -320,8 +320,8 @@ theorem Prog.roots_of_merged (g : Guards) (hf : p.Family) (n : Nat) :
       · unfold Ctx.allRoots at hr
         simp only [hp, hmut, ↓reduceIte, List.mem_singleton] at hr
         exact hr ▸ he
-    · have hp' : (p.fixedCtx g).params.contains e = false := by simpa using hp
-      cases hd : (p.fixedCtx g).defOf e with
+    · have hp' : p.fixedCtx.params.contains e = false := by simpa using hp
+      cases hd : p.fixedCtx.defOf e with
       | none =>
         refine ⟨fun r hr => ?_, fun r hr => ?_⟩
         · unfold Ctx.rootOf at hr
@@ -386,16 +386,16 @@ theorem Prog.roots_of_merged (g : Guards) (hf : p.Family) (n : Nat) :
 
 /-- A value that is not of the original has a root only when it is what a
 `Phi` of the original makes. -/
-theorem Prog.rootOf_nonorig (g : Guards) (hf : p.Family) {v : Val} (hv : ¬ p.IsOrig v) {n : Nat}
-    {r : Val} (hr : (p.fixedCtx g).rootOf (n + 1) v = some r) :
-    ∃ e d i es, (p.fixedCtx g).defOf v = some e ∧ e ∈ p.entries ∧ e.op = .phi d i es := by
-  have hp : (p.fixedCtx g).params.contains v = false := by
-    cases h : (p.fixedCtx g).params.contains v
+theorem Prog.rootOf_nonorig (hf : p.Family) {v : Val} (hv : ¬ p.IsOrig v) {n : Nat}
+    {r : Val} (hr : p.fixedCtx.rootOf (n + 1) v = some r) :
+    ∃ e d i es, p.fixedCtx.defOf v = some e ∧ e ∈ p.entries ∧ e.op = .phi d i es := by
+  have hp : p.fixedCtx.params.contains v = false := by
+    cases h : p.fixedCtx.params.contains v
     · rfl
     · exact absurd (Or.inl (by simpa [Prog.fixedCtx_params] using h)) hv
   unfold Ctx.rootOf at hr
   simp only [hp, Bool.false_eq_true, ↓reduceIte] at hr
-  cases hd : (p.fixedCtx g).defOf v with
+  cases hd : p.fixedCtx.defOf v with
   | none => simp [hd] at hr
   | some e =>
     obtain ⟨hmem, hdst⟩ := Ctx.defOf_spec hd
@@ -411,38 +411,38 @@ theorem Prog.rootOf_nonorig (g : Guards) (hf : p.Family) {v : Val} (hv : ¬ p.Is
 /-- A value of the original has itself for its root (`mutableRoots_orig`). Any
 other value has a root only through a `Phi`, and then every root is a value
 that a `Phi` merges. -/
-theorem Prog.mutableRoots_nonorig (g : Guards) (hf : p.Family) {v : Val} (hv : ¬ p.IsOrig v)
-    {r : Val} (hr : r ∈ (p.fixedCtx g).mutableRoots v) : r ∈ p.phiEdgeVals := by
+theorem Prog.mutableRoots_nonorig (hf : p.Family) {v : Val} (hv : ¬ p.IsOrig v)
+    {r : Val} (hr : r ∈ p.fixedCtx.mutableRoots v) : r ∈ p.phiEdgeVals := by
   unfold Ctx.mutableRoots at hr
-  cases hrt : (p.fixedCtx g).rootOf (p.fixedCtx g).fuel v with
+  cases hrt : p.fixedCtx.rootOf p.fixedCtx.fuel v with
   | none => simp [hrt] at hr
   | some r0 =>
     simp only [hrt, List.mem_cons, List.mem_filter] at hr
-    obtain ⟨m, hm⟩ : ∃ m, (p.fixedCtx g).fuel = m + 1 := ⟨(p.fixedCtx g).entries.length, rfl⟩
+    obtain ⟨m, hm⟩ : ∃ m, p.fixedCtx.fuel = m + 1 := ⟨p.fixedCtx.entries.length, rfl⟩
     rw [hm] at hrt hr
-    obtain ⟨e, d, i, es, hd, hmem, hop⟩ := Prog.rootOf_nonorig g hf hv hrt
+    obtain ⟨e, d, i, es, hd, hmem, hop⟩ := Prog.rootOf_nonorig hf hv hrt
     have hed : ∀ x ∈ es.map (·.1), x ∈ p.phiEdgeVals := fun x hx =>
       Prog.mem_phiEdgeVals hmem hop hx
     have hroot : r0 ∈ p.phiEdgeVals := by
       have h := hrt
       unfold Ctx.rootOf at h
-      have hp : (p.fixedCtx g).params.contains v = false := by
-        cases h : (p.fixedCtx g).params.contains v
+      have hp : p.fixedCtx.params.contains v = false := by
+        cases h : p.fixedCtx.params.contains v
         · rfl
         · exact absurd (Or.inl (by simpa [Prog.fixedCtx_params] using h)) hv
       simp only [hp, Bool.false_eq_true, ↓reduceIte, hd, hop, Op.edges] at h
       obtain ⟨x, hx, hxr⟩ := List.exists_of_findSome?_eq_some h
-      exact (Prog.roots_of_merged g hf m (hed x hx)).1 r0 hxr
+      exact (Prog.roots_of_merged hf m (hed x hx)).1 r0 hxr
     rcases hr with rfl | ⟨hall, _⟩
     · exact hroot
-    · have hp : (p.fixedCtx g).params.contains v = false := by
-        cases h : (p.fixedCtx g).params.contains v
+    · have hp : p.fixedCtx.params.contains v = false := by
+        cases h : p.fixedCtx.params.contains v
         · rfl
         · exact absurd (Or.inl (by simpa [Prog.fixedCtx_params] using h)) hv
       unfold Ctx.allRoots at hall
       simp only [hp, Bool.false_eq_true, ↓reduceIte, hd, hop, Op.edges, mem_dedup,
         List.mem_flatMap] at hall
       obtain ⟨x, hx, hxr⟩ := hall
-      exact (Prog.roots_of_merged g hf m (hed x hx)).2 r hxr
+      exact (Prog.roots_of_merged hf m (hed x hx)).2 r hxr
 
 end GormReuse.Reuse

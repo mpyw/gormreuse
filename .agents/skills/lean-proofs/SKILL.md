@@ -17,13 +17,13 @@ Run every command that builds or runs code in the sandbox, as the repository's o
 | `proof/GormReuse/Gorm/Instance.lean` | The port of gorm: `getInstance`, `Session`, `Debug`, `Open`, `Begin`, `Transaction`, `ToSQL`, and the chain write. Each has the `file:line` of gorm v1.31.2 |
 | `proof/GormReuse/Gorm/Live.lean` | Every body keeps `Heap.Wf` |
 | `proof/GormReuse/Gorm/Facts.lean` | The facts of "Detection model" in `design/implementation.md`, for every heap |
-| `proof/GormReuse/Gorm/Runtime.lean`, `Witness.lean` | A program as a list of calls on registers, and the witness programs: the reuse bug and the `Session` fix |
+| `proof/GormReuse/Gorm/Runtime.lean` | A program as a list of calls on registers. `e2e/internal/runtime_lean_test.go` runs it against gorm |
 | `proof/GormReuse/Gorm/Methods.lean` | Every exported method of `*gorm.DB`, with its declaration in gorm and its bodies. `classify` reads the class off the runtime |
-| `proof/GormReuse/Reuse/Prog.lean`, `Verdict.lean` | The program the analyzer sees (roots, `if`s, merges, hand-offs to functions) and the port of its verdict: `tracer`, `handler`, `pollution`, `purity`, with a switch for each guard |
+| `proof/GormReuse/Reuse/Prog.lean`, `Verdict.lean` | The program the analyzer sees (roots, `if`s, merges, hand-offs to functions) and the port of its verdict: `tracer`, `handler`, `pollution`, `purity` |
 | `proof/GormReuse/Reuse/Grows.lean`, `Trace.lean`, `Run.lean` | A program run on the model of #429: what every call keeps (clauses only grow, a `*gorm.DB` keeps its Statement), the run on one path, and what every run keeps (a value is written once) |
 | `proof/GormReuse/Reuse/Shape.lean`, `Origin.lean` | What a program must look like for the theorems (`WellFormed`, `PhiCovers`, as checks `grmodel` answers), and what a `reuse` report is about |
 | `proof/GormReuse/Reuse/Sound.lean` | The reuse theorems: per use (`chain_use_zero`, `clause_persists`), then two uses of one root (`uses_share`, `reuse_real`) |
-| `proof/GormReuse/Reuse/Guards.lean` | A program for each guard where the analyzer without it is wrong, the two false positives of the merge rule, and the reading of `WithContext` |
+| `proof/GormReuse/Reuse/Exact.lean` | The program that shows why `reuse_real` needs an exact tracer: a report that no run backs |
 | `proof/GormReuse/Reuse/Fix.lean`, `FixShape.lean`, `FixRemoves.lean`, `FixSame.lean`, `FixMergeSame.lean` | The suggested fix (`internal/fix`) for programs with no hand-off (`Prog.Family`): its edits, the fixed program, the theorem that every report left on the fixed program is on a root that a `Phi` merges or that the fix withholds, and the theorem that the fixed program builds the same queries on a path that reads each value once, through the joins (`Prog.fix_same_sql`: `FixSame.lean` has the simulation, `FixMergeSame.lean` the `Phi`s) |
 | `proof/GormReuse/Reuse/Wire.lean`, `proof/Main.lean` | The model as a program, for `internal/typeutil/gorm_lean_test.go`, `lean_reuse_test.go`, `lean_fix_test.go` and `lean_fix_merge_test.go` |
 
@@ -39,9 +39,13 @@ A theorem compares two definitions: what the analyzer says, and what gorm does. 
 
 A call is a change to a heap, and the next call sees it. That is what makes `chain_twice_zero` a statement about the bug: the second chain from a `clone == 0` receiver sees the clause of the first. Do not model a call as a function of its arguments alone.
 
+## Keep Lean for claims over every input
+
+A theorem here is about every heap, every program of a family, or every path. One program with known values is a Go test: an e2e test on real gorm, a golden fixture, or a control in `scripts/controls.sh` that takes a rule of the analyzer out. `decide` on a list of names or on one short program is a sign that it belongs there. The exception is an example that shows a kept theorem needs its hypothesis, such as `begin_needs_context` and `merge_report_can_be_false`.
+
 ## Pair a guard with its counterexample
 
-When the analyzer treats a call as safe, also prove the call that looks the same and is not. `session_fixes_reuse` and `reuse_leaks` are one program with and without `Session`. `initialized_is_a_new_mutable_root` is the `Session` that gives the receiver's copy a `clone == 0` handle. `withContext_nil_shares` is the `WithContext` that does not clone, because gorm tests `Context != nil`. Without the counterexample, a reader can't tell whether the guard matters.
+When the analyzer treats a call as safe, also cover the call that looks the same and is not. `chain_twice_cloned` and `chain_twice_zero` are the same two chains on a receiver that isolates and on one that does not. `session_has_a_body_that_does_not_isolate` is the `Session` that gives a `clone == 0` handle. `withContext_nil_shares` is the `WithContext` that does not clone, because gorm tests `Context != nil`. Without the counterexample, a reader can't tell whether the guard matters.
 
 ## When the plain statement is false, find out why
 
@@ -62,7 +66,7 @@ A theorem about the analyzer rests on two ports.
 | Port | Compared with | Test |
 | --- | --- | --- |
 | The analyzer's model | The Go analyzer | `TestGormLeanMethodClasses` in `internal/typeutil`, and `TestLeanReuseVerdict` and `TestLeanFix` in the root package (build tag `leanmodel`), through `proof/Main.lean` |
-| The framework's model | gorm, run on the same inputs | An oracle test that runs gorm. Not written yet: the method classes are compared with gorm's source through go/types, not with gorm's behavior. Run it in the sandbox, since it runs gorm's code |
+| The framework's model | gorm, run on the same inputs | `TestRuntimeAgreesWithLean` in `e2e/internal` (build tag `leanmodel`): generated calls, compared after every step. It connects to nothing. Run it in the sandbox, since it runs gorm's code |
 
 Expose the model in `Main.lean`. Seed a bug in `scripts/controls.sh` that each test must catch, one in the Go code and one in the Lean model that still builds. Don't change a ported definition to make a proof easier. Prove a lemma about it instead.
 
@@ -74,4 +78,4 @@ A generator must vary every input the code branches on. The Go test takes every 
 
 ## What Lean can't reach
 
-Lean proves facts about the model. Whether the model matches gorm's source is settled by reading it, with the `file:line` in each doc comment, and by the declaration lines that the Go test compares with go/types. Whether it matches gorm's behavior is not settled until an oracle runs gorm. When someone asks whether the proofs are enough, answer for each link, and say which one covers each claim.
+Lean proves facts about the model. Whether the model matches gorm's source is settled by reading it, with the `file:line` in each doc comment, and by the declaration lines that the Go test compares with go/types. Whether it matches gorm's behavior is tested, not proved: `TestRuntimeAgreesWithLean` runs both on generated calls, and `runtimeLeftOut` names the methods it does not run. When someone asks whether the proofs are enough, answer for each link, and say which one covers each claim.

@@ -9,9 +9,8 @@ register holds, and puts what the call returns (or, for `Transaction` and
 registers are Go variables: two registers can hold one `*gorm.DB`, which is
 what `q := db.Where(...)` followed by `q.Where(...)` does.
 
-The witnesses below are the programs of `design/implementation.md`
-("Overview"), run on the port. `chain_twice_zero` and `chain_twice_cloned` in
-`Facts.lean` say the same for every heap.
+`e2e/internal/runtime_lean_test.go` runs generated programs here and on gorm,
+and compares every register after every step.
 -/
 
 namespace GormReuse.Gorm
