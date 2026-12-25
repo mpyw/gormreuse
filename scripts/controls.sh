@@ -398,6 +398,9 @@ control "a closure reads no store" internal/fix/merge.go \
 control "two uses of a Phi on exclusive branches conflict" internal/fix/merge.go \
     's/return g\.mergeUsesConflict\(phi, refs\)/return true/' \
     go test -count=1 -run TestPropertyFixSettles .
+control "a query before a merge does not conflict with it" internal/fix/merge.go \
+    's/return ok \&\& a\.in == a\.out/return false \&\& ok \&\& a.in == a.out/' \
+    $fix_test
 control "a declared function gets a second directive" internal/fix/merge.go \
     's/g\.tracer\.DeclaresImmutableParam\(p\.Parent\(\)\) \|\| //' \
     go test -count=1 -run TestGoldenFiles .
