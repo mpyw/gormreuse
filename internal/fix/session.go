@@ -25,11 +25,12 @@ type sessionSite struct {
 }
 
 // sessionEdits writes a Session at each of sites. It qualifies Session with a
-// name that refers to gorm.io/gorm at every one of them, and adds an import of
-// gorm.io/gorm to a file where no such name exists (see gormNameAt).
+// name that refers to gormPath, the package of the values that get one, at
+// every one of them, and adds an import of gormPath to a file where no such
+// name exists (see gormNameAt).
 //
 //declscope:shared // generator.go's Generate and GenerateIsolation write the Sessions with it
-func (g *Generator) sessionEdits(sites []sessionSite) []analysis.TextEdit {
+func (g *Generator) sessionEdits(gormPath string, sites []sessionSite) []analysis.TextEdit {
 	byFile := make(map[*ast.File][]sessionSite)
 	var files []*ast.File
 	for _, site := range sites {
@@ -45,7 +46,7 @@ func (g *Generator) sessionEdits(sites []sessionSite) []analysis.TextEdit {
 		for _, site := range byFile[file] {
 			positions = append(positions, site.pos)
 		}
-		qualifier, importName := g.gormNameAt(file, positions)
+		qualifier, importName := g.gormNameAt(file, gormPath, positions)
 		for _, site := range byFile[file] {
 			edits = append(edits, analysis.TextEdit{
 				Pos:     site.pos,
@@ -54,7 +55,7 @@ func (g *Generator) sessionEdits(sites []sessionSite) []analysis.TextEdit {
 			})
 		}
 		if importName != "" {
-			edits = append(edits, gormImportEdit(file, importName))
+			edits = append(edits, gormImportEdit(file, gormPath, importName))
 		}
 	}
 	return edits

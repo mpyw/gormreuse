@@ -168,6 +168,7 @@ gormreuse/
 ├── plugin/plugin.go             # golangci-lint module plugin (no settings; shares Analyzer)
 ├── proof/                       # Lean proofs of gorm's instance model and of the reuse verdict; verify.sh builds them
 ├── scripts/controls.sh          # Seeds bugs that the Lean comparison must catch
+├── scripts/e2e_ormy.sh          # Runs the tests of e2e/internal against ormy
 │
 ├── internal/
 │   ├── run.go                   # RunSSA: every package-level pass, in order
@@ -261,6 +262,7 @@ gormreuse/
 │           └── violation.go     # Violation
 │
 ├── testdata/src/                # See Testdata organization
+├── e2e/ormy/                    # The ormy version that scripts/e2e_ormy.sh runs those tests against (separate module)
 └── e2e/internal/                # Runtime checks against real GORM with sqlmock (separate module)
 ```
 
@@ -1430,7 +1432,7 @@ The later check walks every gorm call of the chain, through `Session`/`WithConte
 - `isReadOnlyValue` accepts a wrapper only when it is used, and its every use is a read-only argument or another such wrapper. Stores into the wrapper itself are allowed.
 - Then `Leak` skips the store into it, and the handler and the `pure` validator skip the `sql.Named` call (`IsReadOnlyWrapperCall`).
 - `ReadOnlyGormArgs` returns the subquery inside (`wrappedGormDBs`), so the "changed before the outer query runs" check applies too.
-- `pollutionsource.wrapperFuncs` lists the wrapper functions.
+- `pollutionsource.wrapperArgStart` knows the wrapper functions.
 - Any other use of a wrapper, such as a field read, a map lookup or a call of another function, keeps it a leak.
 - Only these wrappers are known. A user function that wraps its argument the same way is still a call of a function that is not `pure`.
 
@@ -1494,6 +1496,20 @@ The handler turns each instruction into uses of roots. `pollution.Tracker` recor
 | Alias use | A use of a Session/Debug copy, or of a chain that holds a subquery | Reported when the root changed in between |
 | May branch (`Tracker.RecordMayBranch`) | A use of a value that may hold several roots | Checked against the root's own uses |
 | Branch use | A `go` or `defer` branch | Seen by a later `go` or `defer`, skipped by position-ordered detection |
+
+### Forks of gorm
+
+`typeutil.gormPkgPaths` lists the packages whose `DB` the analyzer reads as gorm's: `gorm.io/gorm`, and `github.com/ormy-go/ormy`. Every check of a package path goes through it (`IsGormPackage`, `IsGormClausePackage`), so nothing else in the analysis knows which library a value comes from. Only the fix asks, with `GormPackagePath`: it writes the `Session` of the root's own library. An import that the fix adds is named after its package, so the fixes of a gorm root and of an ormy root in one file never add two imports under one name.
+
+| Question | Decision |
+| --- | --- |
+| Why a fixed list and not a flag? | One table classifies the methods of every library (`receiverUses`). That is right only for a fork whose methods share and clone the Statement as gorm's do, and a path from a user is not checked for that |
+| What shows that ormy qualifies? | `scripts/e2e_ormy.sh` runs all of `e2e/internal` against the ormy that `e2e/ormy/go.mod` pins, `gorm_stub_test.go` included, so a new or changed method of ormy fails it. Dependabot bumps the pin |
+| What shows that no check names only gorm? | The `ormyfork` fixtures have a case for each name that the analyzer knows by its package. The other fixtures are not repeated for ormy: past that check the analysis is the same code, and the stub has no behavior to compare |
+| Do the Lean proofs cover ormy? | No. They port gorm's source and are compared with it only |
+| Why do the messages say `*gorm.DB`? | ormy's README tells users to import it as `gorm`. One text also keeps working for tools that match a message |
+
+When a fork stops behaving as gorm does, take it off the list, or give it a table of its own.
 
 ### Methods that do not branch
 
@@ -3205,8 +3221,9 @@ Limitations:
 | `linedirective/`, `linedirectivedep/` | `TestLineDirective` | `//line` directives |
 | `cgofile/` | `TestAnalyzer` | A cgo package. Skipped without a C compiler |
 | `noimport/`, `aliasimport/` | `TestSuggestedFixesWithImport`, `TestSuggestedFixesWithAlias` | How a fix names `gorm` |
+| `ormyfork/`, `ormydep/` | The golden tests | Values of ormy, alone and beside values of gorm, and each name that the analyzer knows by its package |
 | `fakegorm/` | | A package that `gormreuse/fix_import_other.go` imports as `gorm` |
-| `gorm.io/gorm/`, `github.com/stretchr/testify/` | | Stubs of the real packages |
+| `gorm.io/gorm/`, `github.com/ormy-go/ormy/`, `github.com/stretchr/testify/` | | Stubs of the real packages |
 
 Directives across packages are tested by `TestAnalyzer`. `testdata/src/purelib` declares them, and `testdata/src/externalpure` calls them. Both packages' diagnostics and purelib's facts are checked. `TestCrossPackageFactsE2E` in `cmd/gormreuse` runs the same kind of pair through the built command and through `go vet -vettool`.
 
@@ -3214,7 +3231,7 @@ Directives across packages are tested by `TestAnalyzer`. `testdata/src/purelib` 
 
 ### E2E tests
 
-The `e2e/internal/` directory holds tests that verify actual GORM SQL behavior with sqlmock. It is a separate Go module (its own `go.mod`) to avoid dependency conflicts. CI tests and lints it on every PR (`cd e2e/internal && go test ./... && golangci-lint run ./...`). Dependabot covers it, so GORM bumps arrive as PRs. Re-check go-gorm/gorm#7592 on each (see the README).
+The `e2e/internal/` directory holds tests that verify actual GORM SQL behavior with sqlmock. It is a separate Go module (its own `go.mod`) to avoid dependency conflicts. CI tests and lints it on every PR (`cd e2e/internal && go test ./... && golangci-lint run ./...`). Dependabot covers it, so GORM bumps arrive as PRs. Re-check go-gorm/gorm#7592 on each (see the README). `scripts/e2e_ormy.sh` runs the same tests against ormy ([Forks of gorm](#forks-of-gorm)).
 
 > [!IMPORTANT]
 > Every test asserts (`t.Errorf`). The suite guards the linter's core clone-semantics premise:

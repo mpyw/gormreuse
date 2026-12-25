@@ -85,6 +85,9 @@ jobs:
         run: go test -v ./...
         working-directory: e2e/internal
 
+      - name: Run E2E tests against ormy
+        run: ./scripts/e2e_ormy.sh -v
+
       # The tests only compare the .golden/.diff fixtures; they must never
       # rewrite tracked files (#203) or leave new ones. git diff misses
       # untracked files, so check git status as test_all.sh does (#264).

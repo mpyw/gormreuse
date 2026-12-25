@@ -47,6 +47,10 @@ echo "=== Running E2E tests (e2e/internal) ==="
 (cd e2e/internal && go test ./...)
 
 echo ""
+echo "=== Running E2E tests against ormy ==="
+./scripts/e2e_ormy.sh
+
+echo ""
 echo "=== Checking that the tests left tracked files unchanged ==="
 if [ "$(tree_state)" != "$before" ]; then
     echo "ERROR: the tests changed files in the working tree:" >&2

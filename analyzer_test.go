@@ -21,6 +21,7 @@ var analyzerSkipped = map[string]string{
 	"github.com":       "stubs of other modules",
 	"fakegorm":         "a dependency of the gormreuse fixtures, with no diagnostics of its own",
 	"linedirectivedep": "a dependency of the linedirective fixtures, with no diagnostics of its own",
+	"ormydep":          "a dependency of the ormyfork fixtures, with no diagnostics of its own",
 	"panicguard":       "TestPanicInjection checks the diagnostics of each injected panic",
 	"ignoretests":      "a want comment cannot say which variant reports; TestIgnoreFixWithTestFiles checks each variant",
 	"paramvariants":    "a want comment cannot say which variant reports; TestInferredParamVariants checks each variant",
