@@ -189,7 +189,7 @@ jobs:
       # Each bug in mutants/ must make its check fail. Each runs in a copy of
       # the checkout, which starts from the Lean build above.
       - name: Seed bugs
-        uses: mpyw/mutpatch@f7cc0d417d97cb1fcc60ebe43e9e0a6df8e0dcbd # v0.1.1
+        uses: mpyw/mutpatch@bf363ec3f30d0525da7dcbe7cfc2f32b4ba929fd # v0.2.0
 
   lint:
     name: Lint
