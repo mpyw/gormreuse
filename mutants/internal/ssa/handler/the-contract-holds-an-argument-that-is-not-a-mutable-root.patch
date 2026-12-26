@@ -1,0 +1,22 @@
+the contract holds an argument that is not a mutable root
+
+TestLeanReuseVerdict cannot see this bug: the caller of checksImmutableParamArg
+skips an argument with no root before it asks. The condition matters through
+internal/fix/param.go, which decides whether a fix may declare immutable-param.
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+index 1e9cdfed5b70..c704a4e870f8 100644
+--- a/internal/ssa/handler/call.go
++++ b/internal/ssa/handler/call.go
+@@ -737,7 +737,8 @@
+ 		return false
+ 	}
+ 	arg, ok := pollutionsource.UnwrapGormDB(site.Instr.Common().Args[i])
+-	return ok && rt.FindMutableRoot(arg, loopInfo) != nil
++	_ = arg
++	return ok
+ }
+ 
+ // immutableParamContractMessage builds the diagnostic for passing a mutable

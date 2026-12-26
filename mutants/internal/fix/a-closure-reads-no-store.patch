@@ -1,0 +1,17 @@
+a closure reads no store
+
+Check: go test -count=1 -run TestPropertyFixSettles .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..365135051326 100644
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -664,7 +664,7 @@
+ 	case i < 0:
+ 		return true
+ 	case outer == closure:
+-		return r.called[i]
++		return false
+ 	}
+ 	return r.any[i]
+ }

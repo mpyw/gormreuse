@@ -1,0 +1,17 @@
+a Session of an unknown Initialized is taken for immutable
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/callsite/session.go b/internal/ssa/callsite/session.go
+index 56f8ee04c4ed..4dc37a36eab6 100644
+--- a/internal/ssa/callsite/session.go
++++ b/internal/ssa/callsite/session.go
+@@ -57,7 +57,7 @@
+ 		initialized := fields["Initialized"]
+ 		return SessionEffect{
+ 			SharesStatement: !isolated && initialized != sessionFieldTrue,
+-			ReturnsMutable:  initialized != sessionFieldFalse,
++			ReturnsMutable:  initialized == sessionFieldTrue,
+ 		}
+ 	default:
+ 		return SessionEffect{}

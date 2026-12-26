@@ -1,0 +1,21 @@
+grmodel says no program is well formed
+
+What grmodel answers of the shape that the theorems assume: "check" is what the
+test asks of every generated program. A check that always says yes, or that
+counts no report that the hypotheses of reuse_real hold for, must trip it.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..b52e8b846e92 100644
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -161,7 +161,7 @@
+   let reuse := progs.flatMap fun (q, needs) =>
+     ((q.analyze needs).filter fun r => r.kind == Kind.reuse).map
+       fun r => q.certifies r
+-  Json.mkObj [("wf", Json.bool (progs.all (·.1.wf))), ("cover", Json.bool (progs.all (·.1.coverB))),
++  Json.mkObj [("wf", Json.bool false), ("cover", Json.bool (progs.all (·.1.coverB))),
+     ("reuse", reuse.length), ("certified", (reuse.filter id).length)]
+ 
+ def Edit.toJson : Edit → Json

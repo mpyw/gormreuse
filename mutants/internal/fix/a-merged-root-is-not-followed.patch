@@ -1,0 +1,21 @@
+a merged root is not followed
+
+The fix of a program that merges a variable after an if. The model makes
+the fix for a root that no Phi merges, and the test holds the analyzer's fix
+for a merged one to what the model says of the rest.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..41cfb478c1ec 100644
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -32,7 +32,7 @@
+ func (g *Generator) mergedEdges(root ssa.Value, uses []pollution.UsageInfo) []ssa.Value {
+ 	// A parameter merges like a local root, as in `if c { db = db.Where("a") }`
+ 	// with db read twice after the if (#311).
+-	if phis := mergingPhis(root); len(phis) > 0 {
++	if phis := mergingPhis(root); len(phis) > 1<<30 {
+ 		return g.phiMergedEdges(root, phis)
+ 	}
+ 

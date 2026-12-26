@@ -1,0 +1,17 @@
+the validator flags a call that touches no clause
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/purity/validator.go b/internal/ssa/purity/validator.go
+index 692d85d92571..5265ce56bccb 100644
+--- a/internal/ssa/purity/validator.go
++++ b/internal/ssa/purity/validator.go
+@@ -517,7 +517,7 @@
+ 			return nil
+ 		}
+ 		// gorm chain method on a param-derived receiver pollutes the argument.
+-		if v.paramDerived[site.Recv] && !typeutil.IsImmutableReturningBuiltin(site.Method()) && !typeutil.IsStateOnlyMethod(site.Method()) {
++		if v.paramDerived[site.Recv] && !typeutil.IsImmutableReturningBuiltin(site.Method()) {
+ 			return []Violation{{
+ 				Pos:        pos,
+ 				Message:    "pure function pollutes *gorm.DB argument by calling " + site.Method(),

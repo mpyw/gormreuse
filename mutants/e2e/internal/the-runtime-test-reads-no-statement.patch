@@ -1,0 +1,20 @@
+the runtime test reads no Statement
+
+The check runs the port of gorm against gorm, on generated calls. The bug
+leaves every class and every proof as it is, so only the run finds it.
+
+Check: go -C e2e/internal test -tags leanmodel -count=1 -run TestRuntimeAgreesWithLean .
+
+diff --git a/e2e/internal/runtime_lean_test.go b/e2e/internal/runtime_lean_test.go
+index c2a17bf8f684..ba46038d3425 100644
+--- a/e2e/internal/runtime_lean_test.go
++++ b/e2e/internal/runtime_lean_test.go
+@@ -263,7 +263,7 @@
+ 		_, tx := st.ConnPool.(gorm.TxCommitter)
+ 		out[i] = runtimeRegister{
+ 			DB:      slices.Index(regs, db),
+-			Stmt:    slices.IndexFunc(regs, func(o *gorm.DB) bool { return o.Statement == st }),
++			Stmt:    slices.IndexFunc(regs, func(o *gorm.DB) bool { return o == db }),
+ 			Clauses: slices.Compact(marks),
+ 			// gorm adds errors of its own when a query has no model or no condition, which the model
+ 			// leaves out. It keeps those of the driver, of AddError and of a missing transaction.

@@ -1,0 +1,20 @@
+WithContext(nil) has a Statement of its own in the Lean model
+
+The check runs the port of gorm against gorm, on generated calls. The bug
+leaves every class and every proof as it is, so only the run finds it.
+
+Check: go -C e2e/internal test -tags leanmodel -count=1 -run TestRuntimeAgreesWithLean .
+
+diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+index 4b0488a08cfd..dedced376f08 100644
+--- a/proof/GormReuse/Gorm/Methods.lean
++++ b/proof/GormReuse/Gorm/Methods.lean
+@@ -127,7 +127,7 @@
+ `ctx` (gorm.go:363). -/
+ def others : List Method := [
+   sessionMethod,
+-  ⟨"WithContext", "gorm.go", 363, [.sessionCall { ctx := true }, .sessionCall { ctx := false }]⟩,
++  ⟨"WithContext", "gorm.go", 363, [.sessionCall { ctx := true }, .sessionCall { ctx := true }]⟩,
+   ⟨"Debug", "gorm.go", 368, [.debugCall]⟩,
+   ⟨"Open", "gorm.go", 138, [.openCall]⟩,
+   ⟨"Begin", "finisher_api.go", 680, [.beginCall true, .beginCall false]⟩,

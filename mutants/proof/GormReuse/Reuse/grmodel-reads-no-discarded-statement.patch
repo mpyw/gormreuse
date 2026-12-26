@@ -1,0 +1,17 @@
+grmodel reads no discarded statement
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..29a8ad8d56c9 100644
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -122,7 +122,7 @@
+     match n.getObjVal? "t" with
+     | .ok (.str "call") =>
+       match n.getObjValAs? Nat "id", optField n "discard" with
+-      | .ok id, some (.bool true) => [id]
++      | .ok id, some (.bool true) => []
+       | _, _ => []
+     | .ok (.str "ite") =>
+       let arm (k : String) := match optField n k with

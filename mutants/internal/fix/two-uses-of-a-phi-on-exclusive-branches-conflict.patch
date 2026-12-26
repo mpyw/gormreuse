@@ -1,0 +1,17 @@
+two uses of a Phi on exclusive branches conflict
+
+Check: go test -count=1 -run TestPropertyFixSettles .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..2dcc356a773e 100644
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -363,7 +363,7 @@
+ func (g *Generator) mergeUsedTwice(phi *ssa.Phi) bool {
+ 	refs := *phi.Referrers()
+ 	if len(refs) > 1 {
+-		return g.mergeUsesConflict(phi, refs)
++		return true
+ 	}
+ 	if len(refs) == 0 {
+ 		return false

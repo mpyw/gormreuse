@@ -1,0 +1,21 @@
+the Lean validator does not follow Commit
+
+Verdict.lean is pinned by the proofs of Origin.lean, so a bug that still
+builds is one in a rule that no proof reads, and the differential test is what
+finds it.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/proof/GormReuse/Reuse/Verdict.lean b/proof/GormReuse/Reuse/Verdict.lean
+index 779791aee28c..70f0b69b5cc0 100644
+--- a/proof/GormReuse/Reuse/Verdict.lean
++++ b/proof/GormReuse/Reuse/Verdict.lean
+@@ -314,7 +314,7 @@
+ new handle. -/
+ def Callee.derived (c : Callee) : List Val :=
+   c.body.foldl (fun d k =>
+-    if d.contains k.recv && (k.cls == .branch || k.cls == .stateOnlySelf) then k.dst :: d else d)
++    if d.contains k.recv && (k.cls == .branch) then k.dst :: d else d)
+     [0]
+ 
+ /-- The calls that make a function impure (`Validator.checkCallPollution`): a

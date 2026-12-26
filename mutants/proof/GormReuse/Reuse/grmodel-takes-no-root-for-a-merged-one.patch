@@ -1,0 +1,21 @@
+grmodel takes no root for a merged one
+
+The fix of a program that merges a variable after an if. The model makes
+the fix for a root that no Phi merges, and the test holds the analyzer's fix
+for a merged one to what the model says of the rest.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Wire.lean b/proof/GormReuse/Reuse/Wire.lean
+index bed4bbdbcfb5..62334d09dba3 100644
+--- a/proof/GormReuse/Reuse/Wire.lean
++++ b/proof/GormReuse/Reuse/Wire.lean
+@@ -174,7 +174,7 @@
+ def Report.toFixJson (p : Prog) (r : Report) : Json :=
+   match r.root with
+   | some v => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("root", v),
+-      ("merged", p.phiEdgeVals.contains v)]
++      ("merged", false)]
+   | none => Json.mkObj [("kind", r.kind.name), ("id", r.id), ("merged", false)]
+ 
+ /-- The fix of a program: its edits, and what the analyzer reports for the

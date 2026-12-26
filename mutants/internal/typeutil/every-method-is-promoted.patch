@@ -1,0 +1,20 @@
+every method is promoted
+
+The test's own enumeration: a filter that drops every method, and so every
+class, must trip the floors and the comparison of names.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/internal/typeutil/gorm_lean_test.go b/internal/typeutil/gorm_lean_test.go
+index 46e0975cb690..f47e30f02c4a 100644
+--- a/internal/typeutil/gorm_lean_test.go
++++ b/internal/typeutil/gorm_lean_test.go
+@@ -78,7 +78,7 @@
+ 		if !ok || !fn.Exported() {
+ 			continue
+ 		}
+-		if len(sel.Index()) > 1 {
++		if len(sel.Index()) > 0 {
+ 			promoted = append(promoted, fn.Name())
+ 			continue
+ 		}

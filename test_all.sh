@@ -22,6 +22,7 @@ require go version
 require declscope -V=full
 require golangci-lint version
 require lake --version
+require mutpatch --version
 
 echo "=== Running declscope shrink ==="
 declscope shrink ./...
@@ -72,7 +73,7 @@ echo "=== Comparing gorm with the Lean model ==="
 
 echo ""
 echo "=== Seeding bugs ==="
-./scripts/controls.sh
+mutpatch
 
 echo ""
 echo "=== Building ==="

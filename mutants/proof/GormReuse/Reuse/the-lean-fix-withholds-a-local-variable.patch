@@ -1,0 +1,17 @@
+the Lean fix withholds a local variable
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/proof/GormReuse/Reuse/Fix.lean b/proof/GormReuse/Reuse/Fix.lean
+index f27816964118..e39eac3cab4a 100644
+--- a/proof/GormReuse/Reuse/Fix.lean
++++ b/proof/GormReuse/Reuse/Fix.lean
+@@ -135,7 +135,7 @@
+ /-- The fix is withheld for a parameter with a discarded chain (generator.go:263,
+ `paramReassignmentsDropChanges`, param.go:125). -/
+ def Prog.withheld (p : Prog) (r : Val) : Bool :=
+-  p.isParam r && !(p.reassigned r).isEmpty
++  !(p.reassigned r).isEmpty
+ 
+ def Prog.roots (p : Prog) : List Val :=
+   p.params ++ p.calls.map (·.2.dst)

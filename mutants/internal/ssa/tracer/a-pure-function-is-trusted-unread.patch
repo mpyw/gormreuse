@@ -1,0 +1,19 @@
+a pure function is trusted unread
+
+The rule looks like a detail, but it keeps the analyzer from a missed bug.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/tracer/pure.go b/internal/ssa/tracer/pure.go
+index 1fee23e72181..f5a209bf83c2 100644
+--- a/internal/ssa/tracer/pure.go
++++ b/internal/ssa/tracer/pure.go
+@@ -107,7 +107,7 @@
+ 	}
+ 	// A //gormreuse:pure function that failed its own contract validation is
+ 	// NOT trusted here: its callers must see the leak it hides.
+-	if t.pure.HasFailed(fn) {
++	if t.pure.HasFailed(fn) && false {
+ 		return false
+ 	}
+ 	return t.pureFuncs.Contains(fn)

@@ -1,0 +1,18 @@
+the Lean model lacks Pluck
+
+The bug is in a method's body, or in a citation, that no proof reads.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+index 4b0488a08cfd..6461afb9f003 100644
+--- a/proof/GormReuse/Gorm/Methods.lean
++++ b/proof/GormReuse/Gorm/Methods.lean
+@@ -87,7 +87,6 @@
+   ⟨"Delete", "finisher_api.go", 443, [.chainCall 1 true]⟩,
+   ⟨"Count", "finisher_api.go", 454, [.chainCall 1 true]⟩,
+   ⟨"Scan", "finisher_api.go", 537, [.chainCall 1 true]⟩,
+-  ⟨"Pluck", "finisher_api.go", 571, [.chainCall 1 true]⟩,
+   ⟨"Exec", "finisher_api.go", 784, [.chainCall 1 true]⟩
+ ]
+ 

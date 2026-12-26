@@ -1,0 +1,19 @@
+Debug branches its receiver
+
+Each edit makes internal/typeutil class a method of gorm differently from what
+gorm's runtime, ported in Lean, does with it.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/internal/typeutil/gorm.go b/internal/typeutil/gorm.go
+index 3aa93bb3248a..9eee091b61f1 100644
+--- a/internal/typeutil/gorm.go
++++ b/internal/typeutil/gorm.go
+@@ -245,7 +245,6 @@
+ 	// Safe methods - return immutable copy
+ 	"Session":     receiverRead,
+ 	"WithContext": receiverRead,
+-	"Debug":       receiverRead,
+ 	// Init methods - create new instance
+ 	"Open":        receiverRead,
+ 	"Begin":       receiverRead,

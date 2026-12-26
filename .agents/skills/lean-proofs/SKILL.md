@@ -41,7 +41,7 @@ A call is a change to a heap, and the next call sees it. That is what makes `cha
 
 ## Keep Lean for claims over every input
 
-A theorem here is about every heap, every program of a family, or every path. One program with known values is a Go test: an e2e test on real gorm, a golden fixture, or a control in `scripts/controls.sh` that takes a rule of the analyzer out. `decide` on a list of names or on one short program is a sign that it belongs there. The exception is an example that shows a kept theorem needs its hypothesis, such as `begin_needs_context` and `merge_report_can_be_false`.
+A theorem here is about every heap, every program of a family, or every path. One program with known values is a Go test: an e2e test on real gorm, a golden fixture, or a mutant in `mutants/` that takes a rule of the analyzer out. `decide` on a list of names or on one short program is a sign that it belongs there. The exception is an example that shows a kept theorem needs its hypothesis, such as `begin_needs_context` and `merge_report_can_be_false`.
 
 ## Pair a guard with its counterexample
 
@@ -68,7 +68,7 @@ A theorem about the analyzer rests on two ports.
 | The analyzer's model | The Go analyzer | `TestGormLeanMethodClasses` in `internal/typeutil`, and `TestLeanReuseVerdict` and `TestLeanFix` in the root package (build tag `leanmodel`), through `proof/Main.lean` |
 | The framework's model | gorm, run on the same inputs | `TestRuntimeAgreesWithLean` in `e2e/internal` (build tag `leanmodel`): generated calls, compared after every step. It connects to nothing. Run it in the sandbox, since it runs gorm's code |
 
-Expose the model in `Main.lean`. Seed a bug in `scripts/controls.sh` that each test must catch, one in the Go code and one in the Lean model that still builds. Don't change a ported definition to make a proof easier. Prove a lemma about it instead.
+Expose the model in `Main.lean`. Add mutants to `mutants/` that each test must catch, one in the Go code and one in the Lean model that still builds. Don't change a ported definition to make a proof easier. Prove a lemma about it instead.
 
 `TestLeanReuseVerdict` sends the same generated programs to the analyzer, as Go, and to the Lean model, as JSON, and also asks `grmodel` whether each is `WellFormed` and `PhiCovers` and how many of its `reuse` reports the hypotheses of `reuse_real` hold for. A hypothesis of a theorem about programs is a check that the generated programs pass, and a floor on how many reports it holds for, not a sentence in a comment.
 

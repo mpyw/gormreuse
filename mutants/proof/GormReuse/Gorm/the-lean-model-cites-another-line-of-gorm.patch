@@ -1,0 +1,19 @@
+the Lean model cites another line of gorm
+
+The bug is in a method's body, or in a citation, that no proof reads.
+
+Check: go test -tags leanmodel -count=1 -run TestGormLeanMethodClasses ./internal/typeutil
+
+diff --git a/proof/GormReuse/Gorm/Methods.lean b/proof/GormReuse/Gorm/Methods.lean
+index 4b0488a08cfd..15a8711c1541 100644
+--- a/proof/GormReuse/Gorm/Methods.lean
++++ b/proof/GormReuse/Gorm/Methods.lean
+@@ -52,7 +52,7 @@
+   ⟨"Select", "chainable_api.go", 112, [.chainCall 1 true]⟩,
+   ⟨"Omit", "chainable_api.go", 177, [.chainCall 1 true]⟩,
+   ⟨"MapColumns", "chainable_api.go", 189, [.chainCall 1 true]⟩,
+-  ⟨"Where", "chainable_api.go", 207, [.chainCall 1 true]⟩,
++  ⟨"Where", "chainable_api.go", 208, [.chainCall 1 true]⟩,
+   ⟨"Not", "chainable_api.go", 221, [.chainCall 1 true]⟩,
+   ⟨"Or", "chainable_api.go", 235, [.chainCall 1 true]⟩,
+   ⟨"Joins", "chainable_api.go", 248, [.chainCall 1 true]⟩,

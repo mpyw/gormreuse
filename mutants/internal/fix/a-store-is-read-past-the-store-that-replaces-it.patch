@@ -1,0 +1,17 @@
+a store is read past the store that replaces it
+
+Check: go test -count=1 -run TestPropertyFixSettles .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..fd8654fba8c1 100644
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -632,7 +632,7 @@
+ 		if r.ends[b.Index] > 0 {
+ 			continue
+ 		}
+-		if end, stored := first[b]; stored {
++		if end, stored := first[b]; stored && end < 0 {
+ 			r.ends[b.Index] = end
+ 			continue
+ 		}

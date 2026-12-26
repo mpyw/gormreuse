@@ -1,0 +1,44 @@
+# A test with the leanmodel tag fails when this is not set or not built, so a
+# mutant that needs the model cannot pass without it.
+env:
+  GRM_LEAN_MODEL: $MUTPATCH_ROOT/proof/.lake/build/bin/grmodel
+
+# A bug in the Lean model must still build, so that the check catches it, not
+# lake build. A bug that breaks a proof that grmodel imports is BROKEN.
+checks:
+  # The Lean port of gorm and gorm itself, on the same generated calls.
+  # e2e/internal is a module of its own, which `packages` cannot look up.
+  - match: ^go -C e2e/internal test -tags leanmodel
+    files:
+      - e2e/internal
+      - proof/GormReuse
+      - proof/GormReuse.lean
+      - proof/Main.lean
+      - proof/lakefile.toml
+      - proof/lake-manifest.json
+      - proof/lean-toolchain
+    build: cd proof && lake build grmodel
+    copy: [proof/.lake]
+
+  # The analyzer and the Lean model, on the same methods and on the same
+  # generated programs. Each bug is in one side, and the other side catches it.
+  # TestGormLeanMethodClasses loads the gorm that e2e/internal pins.
+  - match: ^go test -tags leanmodel .* (\.\S*)$
+    packages: [$1]
+    tags: leanmodel
+    files:
+      - e2e/internal
+      - proof/GormReuse
+      - proof/GormReuse.lean
+      - proof/Main.lean
+      - proof/lakefile.toml
+      - proof/lake-manifest.json
+      - proof/lean-toolchain
+    build: cd proof && lake build grmodel
+    copy: [proof/.lake]
+
+  # Tests of the root package that need no Lean. -run TestGoldenFiles also runs
+  # TestGoldenFilesE2E, which reads the fixtures of e2e/internal.
+  - match: ^go test -count=1 .* \.$
+    packages: [.]
+    files: [e2e/internal/fixsql]

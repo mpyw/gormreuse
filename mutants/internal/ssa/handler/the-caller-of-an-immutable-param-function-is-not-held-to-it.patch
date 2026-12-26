@@ -1,0 +1,19 @@
+the caller of an immutable-param function is not held to it
+
+The rule looks like a detail, but it keeps the analyzer from a missed bug.
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
+index 1e9cdfed5b70..ab4baf795fe0 100644
+--- a/internal/ssa/handler/call.go
++++ b/internal/ssa/handler/call.go
+@@ -601,7 +601,7 @@
+ 		// (it branches the parameter) is unsafe: the callee's internal
+ 		// branching interferes because the value is not isolated. It holds
+ 		// for a deferred or spawned call as for a plain one (#192).
+-		if checksImmutableParamArg(site, i, ctx) {
++		if checksImmutableParamArg(site, i, ctx) && false {
+ 			ctx.Tracker.AddContractViolation(u.pos, immutableParamContractMessage(ctx.RootTracer.FuncName(site.Callee), ctx.RootTracer.SessionDropsState(gormArg)), site.Instr, p)
+ 		}
+ 

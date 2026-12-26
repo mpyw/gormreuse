@@ -1,0 +1,17 @@
+WithContext(nil) is taken for a copy with its own Statement
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/internal/ssa/callsite/session.go b/internal/ssa/callsite/session.go
+index 56f8ee04c4ed..12872f91a55c 100644
+--- a/internal/ssa/callsite/session.go
++++ b/internal/ssa/callsite/session.go
+@@ -44,7 +44,7 @@
+ 	case "Debug":
+ 		return SessionEffect{SharesStatement: true}
+ 	case "WithContext":
+-		return SessionEffect{SharesStatement: len(s.Args) > 0 && sessionStoredState(s.Args[0]) == sessionFieldFalse}
++		return SessionEffect{SharesStatement: false}
+ 	case "Session":
+ 		fields, ok := readSessionLiteral(s.sessionConfig())
+ 		if !ok {

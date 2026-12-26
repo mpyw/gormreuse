@@ -1,0 +1,21 @@
+a query before a merge does not conflict with it
+
+The fix of a program that merges a variable after an if. The model makes
+the fix for a root that no Phi merges, and the test holds the analyzer's fix
+for a merged one to what the model says of the rest.
+
+Check: go test -tags leanmodel -count=1 -run 'TestLeanFix$' .
+
+diff --git a/internal/fix/merge.go b/internal/fix/merge.go
+index 8b3da1cf9e5b..1ff89b2dccd5 100644
+--- a/internal/fix/merge.go
++++ b/internal/fix/merge.go
+@@ -418,7 +418,7 @@
+ 		// other }; q.Count(&n)` it reports the Count. A use whose result is
+ 		// merged there too, as in q = q.Where("a"), is an assignment to it.
+ 		merge, ok := b.ref.(*ssa.Phi)
+-		return ok && a.in == a.out && b.out != def && !g.mergeTakes(merge, a.ref) && g.cfg.CanReachAvoiding(a.out, b.out, def)
++		return false && ok && a.in == a.out && b.out != def && !g.mergeTakes(merge, a.ref) && g.cfg.CanReachAvoiding(a.out, b.out, def)
+ 	}
+ 	for i, a := range places {
+ 		if slices.ContainsFunc(places[i+1:], func(b place) bool { return then(a, b) || then(b, a) }) {
