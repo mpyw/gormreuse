@@ -37,6 +37,11 @@ checks:
     build: cd proof && lake build grmodel
     copy: [proof/.lake]
 
+  # This test runs the functions it generates on the gorm of e2e/internal.
+  - match: ^go test -count=1 -run TestPropertyFixPreservesQueries \.$
+    packages: [.]
+    files: [e2e/internal]
+
   # Tests of the root package that need no Lean. -run TestGoldenFiles also runs
   # TestGoldenFilesE2E, which reads the fixtures of e2e/internal.
   - match: ^go test -count=1 .* \.$
