@@ -1,0 +1,16 @@
+a discarded chain on a merged value is not seen
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/change.go b/internal/fix/change.go
+--- a/internal/fix/change.go
++++ b/internal/fix/change.go
+@@ -96,7 +96,7 @@
+ //
+ //declscope:shared // generator.go's Generate withholds the fix with it
+ func (g *Generator) changedByDiscard(root ssa.Value, uses []pollution.UsageInfo, reassigned map[token.Pos]token.Pos) bool {
+-	values := append([]ssa.Value{root}, g.mergedEdges(root, uses)...)
++	values := []ssa.Value{root}
+ 	for _, f := range withClosures(root.Parent()) {
+ 		discards := g.changeStatementsOf(f).discards
+ 		for _, value := range values {

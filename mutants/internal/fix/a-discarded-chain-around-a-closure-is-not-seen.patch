@@ -1,0 +1,16 @@
+a discarded chain around a closure is not seen
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/generator.go b/internal/fix/generator.go
+--- a/internal/fix/generator.go
++++ b/internal/fix/generator.go
+@@ -250,7 +250,7 @@
+
+ 	// So would a discarded statement that the uses of this violation do not
+ 	// list, such as one in the function around the closure that reads the root.
+-	if g.changedByDiscard(root, allUses, reassigned) {
++	if false && g.changedByDiscard(root, allUses, reassigned) {
+ 		return fallback
+ 	}
+
