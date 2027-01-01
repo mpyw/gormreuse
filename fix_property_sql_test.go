@@ -15,14 +15,9 @@ import (
 	"testing"
 )
 
-const (
-	// fixPropertySQLCount is how many functions a run has. They are the first
-	// ones of TestPropertyFixSettles.
-	fixPropertySQLCount = 1000
-	// fixPropertySQLKnown is how many functions of a plain run lose a condition
-	// that code outside a closure adds, as #463 explains.
-	fixPropertySQLKnown = 18
-)
+// fixPropertySQLCount is how many functions a run has. They are the first ones
+// of TestPropertyFixSettles.
+const fixPropertySQLCount = 1000
 
 // TestPropertyFixPreservesQueries runs the generated functions of
 // TestPropertyFixSettles on real gorm, before and after one run of -fix, and
@@ -30,7 +25,7 @@ const (
 // does the runs and says what must be the same. It is run with an overlay that
 // holds the generated functions, so nothing is written to the checkout.
 //
-// FIX_PROPERTY_SEED runs it on other functions, without the floors and the cap.
+// FIX_PROPERTY_SEED runs it on other functions, without the floors.
 func TestPropertyFixPreservesQueries(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{}
@@ -47,14 +42,14 @@ func TestPropertyFixPreservesQueries(t *testing.T) {
 			}
 		}
 	}
-	if len(wrong) == 0 || plain && len(wrong) <= fixPropertySQLKnown {
+	if len(wrong) == 0 {
 		return
 	}
 	var bad [][]*fixPropertyNode
 	for _, i := range slices.Sorted(maps.Keys(wrong)) {
 		bad = append(bad, progs[i])
 	}
-	t.Errorf("-fix changes the SQL of %d of %d functions, and a plain run has at most %d", len(bad), len(progs), fixPropertySQLKnown)
+	t.Errorf("-fix changes the SQL of %d of %d functions", len(bad), len(progs))
 	small, why := fixPropertyShrink(bad[:min(len(bad), 5)], func(all [][]*fixPropertyNode) map[int]string {
 		return l.checkSQL(t, all, map[string]int{})
 	})

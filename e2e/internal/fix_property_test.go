@@ -44,6 +44,7 @@ const fixPropertyAnswers = 12
 //
 //   - It has no condition that the query of the buggy code lacks.
 //   - It has every condition that both the buggy code and the reference have.
+//   - A condition that a query has twice counts twice in both rules.
 //   - Where the buggy code builds the SQL of the reference, nothing leaked, and
 //     the fixed code must build that very SQL. Prog.fix_same_sql in proof/
 //     states this for a path that reads each value at most once.
@@ -96,15 +97,17 @@ func TestFixPropertyQueries(t *testing.T) {
 // arguments or its helpers add to a query. First adds the last one.
 var fixPropertyCondition = regexp.MustCompile("\\bs\\d+_\\d+\\b|\\bbase\\d\\b|\\bhelper_\\w\\b|\\bLIMIT \\d+|ORDER BY.*`id`")
 
-// fixPropertyConditions lists the conditions of a query.
-func fixPropertyConditions(query string) []string {
-	var out []string
+// fixPropertyConditions counts each condition of a query.
+func fixPropertyConditions(query string) map[string]int {
+	out := map[string]int{}
 	for _, c := range fixPropertyCondition.FindAllString(query, -1) {
 		if order, ok := strings.CutPrefix(c, "ORDER BY "); ok {
-			out = append(out, strings.Split(order, ",")...)
+			for _, column := range strings.Split(order, ",") {
+				out[column]++
+			}
 			continue
 		}
-		out = append(out, c)
+		out[c]++
 	}
 	return out
 }
@@ -120,14 +123,14 @@ func fixPropertyCompare(before, reference, after []string) string {
 	}
 	for i := range before {
 		b, a := fixPropertyConditions(before[i]), fixPropertyConditions(after[i])
-		for _, c := range fixPropertyConditions(reference[i]) {
-			if slices.Contains(b, c) && !slices.Contains(a, c) {
-				return fmt.Sprintf("fixed query %d lost %q", i, c)
+		for c, n := range fixPropertyConditions(reference[i]) {
+			if want := min(n, b[c]); a[c] < want {
+				return fmt.Sprintf("fixed query %d has %q %d times, and must have it %d times", i, c, a[c], want)
 			}
 		}
-		for _, c := range a {
-			if !slices.Contains(b, c) {
-				return fmt.Sprintf("fixed query %d has %q, which the buggy one lacks", i, c)
+		for c, n := range a {
+			if n > b[c] {
+				return fmt.Sprintf("fixed query %d has %q %d times, and the buggy one %d times", i, c, n, b[c])
 			}
 		}
 	}

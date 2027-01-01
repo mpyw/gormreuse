@@ -32,7 +32,7 @@ const (
 	fixPropertyOrderFuncs = 12
 	// fixPropertyOrderRelays is how many chains of fixPropertyOrderRelay a
 	// package has.
-	fixPropertyOrderRelays = 6
+	fixPropertyOrderRelays = 8
 	// fixPropertyOrders is how many orders are compared with the first.
 	fixPropertyOrders = 3
 )
@@ -127,6 +127,7 @@ var fixPropertyOrderFloors = map[string]int{
 	"directive pure":                              40,
 	"relays of immutable-input":                   40,
 	"relays of immutable-param":                   40,
+	"relays of immutable-return":                  40,
 	"relays of pure":                              40,
 	"report: mutable *gorm.DB passed":             20,
 	"report: pure function":                       300,
@@ -242,7 +243,7 @@ func fixPropertyOrderFunc(r *rand.Rand, d fixPropertyOrderDecl, edit func([]*fix
 }
 
 // fixPropertyOrderRelay generates a chain of functions that only hand their
-// parameter to the next one. What is reported at one end depends on the code at
+// parameter to the next one, or return what the next one returns. What is reported at one end depends on the code at
 // the other, so the analyzer must carry a fact through each function between
 // them. The functions of fixPropertyGen do so much that their own code decides
 // almost everything.
@@ -254,8 +255,8 @@ func fixPropertyOrderRelay(r *rand.Rand, prefix string, counts map[string]int, l
 		}
 		return a
 	}
-	kind := []string{"pure", "immutable-param", "immutable-input"}[r.IntN(3)]
-	var directive, param, arg, first string
+	kind := []string{"pure", "immutable-param", "immutable-input", "immutable-return"}[r.IntN(4)]
+	var directive, param, arg, first, result, ret string
 	var last []string
 	switch kind {
 	case "pure":
@@ -271,15 +272,22 @@ func fixPropertyOrderRelay(r *rand.Rand, prefix string, counts map[string]int, l
 		// isolates it.
 		param, arg, first = ", fn func(*gorm.DB)", ", fn", "db, func(tx *gorm.DB) { tx.Find(nil); tx.Count(nil) }"
 		last = []string{"fn(" + either(isolated, `db.Where("a")`) + ")"}
+	case "immutable-return":
+		// The first one reuses the result, unless the last one isolates it.
+		first, result, ret = "db", " *gorm.DB", "return "
+		last = []string{"return " + either(isolated, `db.Where("a")`)}
 	}
 	counts["relays of "+kind]++
 	n := 3 + r.IntN(3)
 	var funcs []string
 	for i := range n {
-		params, body := param, []string{fmt.Sprintf("%s%d(db%s)", prefix, i+1, arg)}
+		params, results, body := param, result, []string{fmt.Sprintf("%s%s%d(db%s)", ret, prefix, i+1, arg)}
 		switch i {
 		case 0:
-			params, body = "", []string{fmt.Sprintf("%s1(%s)", prefix, first)}
+			params, results, body = "", "", []string{fmt.Sprintf("%s1(%s)", prefix, first)}
+			if ret != "" {
+				body = []string{"q := " + body[0], "q.Find(nil)", "q.Count(nil)"}
+			}
 		case n - 1:
 			body = last
 		}
@@ -288,7 +296,7 @@ func fixPropertyOrderRelay(r *rand.Rand, prefix string, counts map[string]int, l
 			nodes = append(nodes, &fixPropertyNode{head: head})
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "%sfunc %s%d(db *gorm.DB%s) {\n", directive, prefix, i, params)
+		fmt.Fprintf(&b, "%sfunc %s%d(db *gorm.DB%s)%s {\n", directive, prefix, i, params, results)
 		fixPropertyWrite(&b, nodes, 1, line)
 		b.WriteString("}\n")
 		funcs = append(funcs, b.String())

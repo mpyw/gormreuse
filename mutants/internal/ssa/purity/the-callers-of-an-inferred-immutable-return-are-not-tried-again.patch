@@ -1,0 +1,17 @@
+the callers of an inferred immutable-return are not tried again
+
+Check: go test -count=1 -run TestPropertyOrder .
+
+diff --git a/internal/ssa/purity/immutable_return.go b/internal/ssa/purity/immutable_return.go
+index 58bedd5..20ff40e 100644
+--- a/internal/ssa/purity/immutable_return.go
++++ b/internal/ssa/purity/immutable_return.go
+@@ -518,7 +518,7 @@ func InferImmutableReturns(candidates []*ssa.Function, trusted func(*ssa.Functio
+ 		if p.run() {
+ 			inferred[fn] = p.reads
+ 			for _, w := range waiting[fn] {
+-				if pending[w]--; pending[w] == 0 {
++				if pending[w]--; pending[w] == 0 && len(queue) < 0 {
+ 					queue = append(queue, w)
+ 				}
+ 			}
