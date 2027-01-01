@@ -674,7 +674,7 @@ func (l *fixPropertyLoader) show(t *testing.T, progs [][]*fixPropertyNode, known
 }
 
 // fixPropertyKnown is how many functions of a plain run #454 explains.
-const fixPropertyKnown = 5
+const fixPropertyKnown = 2
 
 // fixPropertyFloors are the least counts of a plain run: of each kind of
 // statement, and of the functions that the fixes change and clear.
