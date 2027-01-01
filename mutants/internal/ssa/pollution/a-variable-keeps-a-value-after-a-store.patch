@@ -1,0 +1,17 @@
+a variable keeps a value after a store
+
+Check: go test -count=1 -run 'TestAnalyzer$/gormreuse$' .
+
+diff --git a/internal/ssa/pollution/carry.go b/internal/ssa/pollution/carry.go
+--- a/internal/ssa/pollution/carry.go
++++ b/internal/ssa/pollution/carry.go
+@@ -343,9 +343,6 @@
+ 		effort.Step()
+ 		switch ref := ref.(type) {
+ 		case *ssa.Store:
+-			if ref.Addr == p.holder {
+-				return false
+-			}
+ 		case *ssa.UnOp:
+ 			w.after(ref, ref)
+ 		case *ssa.Call:

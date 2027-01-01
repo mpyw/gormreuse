@@ -242,7 +242,7 @@ func (a *Analyzer) processFunction(fn *ssa.Function, tracker *pollution.Tracker,
 						// closure's uses at the call's block for reachability
 						// (#179).
 						if call != nil {
-							tracker.RecordInvocationSite(closureFn, call.Block())
+							tracker.RecordInvocation(mc, call)
 						}
 						a.processFunction(closureFn, tracker, visited, childOverride, repeats)
 					}

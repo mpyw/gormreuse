@@ -1,0 +1,16 @@
+a value lasts after its definition runs again
+
+Check: go test -count=1 -run 'TestAnalyzer$/gormreuse$' .
+
+diff --git a/internal/ssa/pollution/carry.go b/internal/ssa/pollution/carry.go
+--- a/internal/ssa/pollution/carry.go
++++ b/internal/ssa/pollution/carry.go
+@@ -305,7 +305,7 @@
+ // without running the definition of holder.
+ func (w *carryWalk) reachesStart(block, to *ssa.BasicBlock, holder ssa.Value) bool {
+ 	def := carryDefinedIn(holder)
+-	return to != def && w.tracker.cfgAnalyzer.CanReachAvoiding(block, to, def)
++	return to != def && w.tracker.cfgAnalyzer.CanReachAvoiding(block, to, nil)
+ }
+ 
+ // carryDefinedIn returns the block that defines a register, or nil for a

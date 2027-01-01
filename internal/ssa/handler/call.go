@@ -307,6 +307,7 @@ func isChainedGormMethodCall(v ssa.Value, nextCall *ssa.Call) bool {
 //     pollution.Tracker.branchUses).
 type siteUse struct {
 	site  callsite.Site
+	instr ssa.Instruction
 	ctx   *Context
 	block *ssa.BasicBlock
 	pos   token.Pos
@@ -315,7 +316,7 @@ type siteUse struct {
 // handleSite handles one call, go or defer instruction: its arguments, then
 // the receiver of a *gorm.DB method.
 func handleSite(site callsite.Site, ctx *Context) {
-	u := siteUse{site: site, ctx: ctx, block: site.Instr.Block(), pos: ctx.pos(site.Instr.Pos())}
+	u := siteUse{site: site, instr: site.Instr, ctx: ctx, block: site.Instr.Block(), pos: ctx.pos(site.Instr.Pos())}
 	u.handleArgs()
 	if site.IsGormMethod() {
 		u.handleReceiver()
@@ -374,6 +375,7 @@ func (u siteUse) checkRoots(roots []ssa.Value, use pollution.UsageInfo) {
 // change to one of its roots before the site is reported.
 func (u siteUse) read(v ssa.Value, use pollution.UsageInfo) {
 	roots := u.roots(v)
+	u.recordValue(v, roots, func(ssa.Value) bool { return true })
 	use.Direct = u.direct(v, roots)
 	u.checkRoots(roots, use)
 	if len(roots) > 0 && u.ordered() {
@@ -387,8 +389,12 @@ func (u siteUse) read(v ssa.Value, use pollution.UsageInfo) {
 // a branch through a merge that may hold them (#252). A branch made on every
 // iteration of a loop that a root is defined outside of is reported at once,
 // for each of the roots. use.Direct holds for the first root only.
-func (u siteUse) branch(roots []ssa.Value, use pollution.UsageInfo, assigns func(root ssa.Value) bool) {
+//
+// operand is what the site reads the value from, or nil when it was read
+// before the site, as the receiver of a method value is.
+func (u siteUse) branch(operand ssa.Value, roots []ssa.Value, use pollution.UsageInfo, assigns func(root ssa.Value) bool) {
 	t := u.ctx.Tracker
+	u.recordValue(operand, roots, assigns)
 	u.checkRoots(roots, use)
 	may := use
 	may.Direct = false
@@ -418,6 +424,27 @@ func (u siteUse) branch(roots []ssa.Value, use pollution.UsageInfo, assigns func
 			t.AddViolationWithRoot(u.pos, r)
 		}
 	}
+}
+
+// recordValue records the use of operand for every root it may hold, for the
+// reuses that no record by root shows (pollution.Tracker.RecordValueUse).
+// only reports whether the site does not branch a root. A merge may also hold
+// an immutable value, such as a Session result, which has no reuse.
+func (u siteUse) recordValue(operand ssa.Value, roots []ssa.Value, only func(root ssa.Value) bool) {
+	if operand == nil || len(roots) == 0 {
+		return
+	}
+	use := pollution.ValueUse{Value: operand, Instr: u.instr, Pos: u.pos, Mode: u.site.Mode, First: roots[0]}
+	for _, r := range roots {
+		switch {
+		case u.ctx.RootTracer.IsImmutableCall(r):
+		case only(r):
+			use.Others = append(use.Others, r)
+		default:
+			use.Branched = append(use.Branched, r)
+		}
+	}
+	u.ctx.Tracker.RecordValueUse(use)
 }
 
 // direct reports whether v, an operand of the site, is roots[0] itself or a
@@ -487,7 +514,11 @@ func (u siteUse) handleReceiver() {
 	call := u.call()
 	roots := u.roots(recv)
 	use.Direct = u.direct(recv, roots)
-	u.branch(roots, use, func(r ssa.Value) bool {
+	operand := recv
+	if u.site.Kind == callsite.SiteBound {
+		operand = nil // Read where the method value was made
+	}
+	u.branch(operand, roots, use, func(r ssa.Value) bool {
 		return call != nil && isAssignment(call, r, u.ctx)
 	})
 	if call != nil && slices.Contains(roots, ssa.Value(call)) && isLoopFieldRebuild(call, u.ctx) {
@@ -573,14 +604,14 @@ func (u siteUse) handleArgs() {
 		// The address of a variable holding a *gorm.DB hands its value on:
 		// applyP(&q) may change it in place, as applyTenant(q) may (#345).
 		if roots := ctx.RootTracer.PointeeRoots(arg, site.Instr, ctx.LoopInfo); roots != nil {
-			u.branch(roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
+			u.branch(arg, roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
 			continue
 		}
 		// A method value such as q.Find hands its receiver on, as a closure
 		// that calls q.Find does (#374).
 		if recv := boundGormReceiver(arg, ctx); recv != nil {
 			if roots := u.roots(recv); roots != nil {
-				u.branch(roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
+				u.branch(nil, roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
 			}
 			continue
 		}
@@ -607,7 +638,7 @@ func (u siteUse) handleArgs() {
 
 		// The function may change the argument in place, so even an
 		// assignment escapes it.
-		u.branch(roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true, Direct: u.direct(gormArg, roots)}, assigns)
+		u.branch(arg, roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true, Direct: u.direct(gormArg, roots)}, assigns)
 	}
 
 	u.handleHolders()
@@ -676,7 +707,7 @@ func (u siteUse) handleHolders() {
 	}
 	use := pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}
 	for _, roots := range held {
-		u.branch(roots, use, func(ssa.Value) bool { return false })
+		u.branch(nil, roots, use, func(ssa.Value) bool { return false })
 	}
 }
 
@@ -779,11 +810,12 @@ func boundGormReceiver(v ssa.Value, ctx *Context) ssa.Value {
 // hold: a send, or a store into a slice, a map or memory. Other code may use
 // what it was handed, so the hand-off is a branch like a call that takes v
 // (#374). It is reported when it runs again, as in a loop, and the roots of a
-// merge besides the first get a branch through it.
-func handOn(instr ssa.Instruction, v ssa.Value, ctx *Context) {
-	u := siteUse{ctx: ctx, block: instr.Block(), pos: ctx.pos(instr.Pos())}
+// merge besides the first get a branch through it. operand is what instr reads,
+// v or an interface that boxes it, or nil for the receiver of a method value.
+func handOn(instr ssa.Instruction, v, operand ssa.Value, ctx *Context) {
+	u := siteUse{instr: instr, ctx: ctx, block: instr.Block(), pos: ctx.pos(instr.Pos())}
 	if roots := u.roots(v); roots != nil {
-		u.branch(roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
+		u.branch(operand, roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true}, func(ssa.Value) bool { return false })
 	}
 }
 
@@ -804,9 +836,9 @@ type sendHandler struct{}
 // (chan interface{}), and the receiver of a method value sent.
 func (h *sendHandler) handle(send *ssa.Send, ctx *Context) {
 	if gormVal, kind := pollutionsource.Leak(send, ctx.RootTracer.FuncVars()); kind != pollutionsource.KindNone {
-		handOn(send, gormVal, ctx)
+		handOn(send, gormVal, send.X, ctx)
 	} else if recv := boundGormReceiver(send.X, ctx); recv != nil {
-		handOn(send, recv, ctx)
+		handOn(send, recv, nil, ctx)
 	}
 }
 
@@ -821,9 +853,9 @@ type storeHandler struct{}
 // lives in pollutionsource.Leak so the purity validator honors it too.
 func (h *storeHandler) handle(store *ssa.Store, ctx *Context) {
 	if gormVal, kind := pollutionsource.Leak(store, ctx.RootTracer.FuncVars()); kind != pollutionsource.KindNone {
-		handOn(store, gormVal, ctx)
+		handOn(store, gormVal, store.Val, ctx)
 	} else if recv := boundGormReceiver(store.Val, ctx); recv != nil && handsOnMethodValue(store.Addr) {
-		handOn(store, recv, ctx)
+		handOn(store, recv, nil, ctx)
 	}
 }
 
@@ -834,9 +866,9 @@ type mapUpdateHandler struct{}
 // (map[K]interface{}), and the receiver of a method value stored in one.
 func (h *mapUpdateHandler) handle(mapUpdate *ssa.MapUpdate, ctx *Context) {
 	if gormVal, kind := pollutionsource.Leak(mapUpdate, ctx.RootTracer.FuncVars()); kind != pollutionsource.KindNone {
-		handOn(mapUpdate, gormVal, ctx)
+		handOn(mapUpdate, gormVal, mapUpdate.Value, ctx)
 	} else if recv := boundGormReceiver(mapUpdate.Value, ctx); recv != nil {
-		handOn(mapUpdate, recv, ctx)
+		handOn(mapUpdate, recv, nil, ctx)
 	}
 }
 
