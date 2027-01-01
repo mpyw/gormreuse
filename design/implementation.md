@@ -2462,7 +2462,9 @@ Limitations:
 
 - A discarded statement whose effect no later query sees still blocks the fix. An example is a final `q.Where("after")` when a stored closure captures `q` (`whereOnlyStoredClosure` in `evil.go`). Proving that no later use exists would need alias and loop analysis.
 - Other ways of keeping a chain's effect away from its root, such as `_ = q.Where("a")`, are not treated as discarded statements.
-- A hand-off outside the closure that reuses the root, such as `applyTenant(q)` before `f := func() { q.Find(&a); q.Find(&b) }`, is not seen. The fix drops what it changes (#463).
+- Outside the closure that reuses the root, only a discarded statement on the root is seen. The fix drops a change that is made any other way (#463), here before `f := func() { q.Find(&a); q.Find(&b) }`:
+  - by a hand-off, such as `applyTenant(q)`;
+  - through a map, a slice element or a channel that holds the root, such as `m := map[string]*gorm.DB{"q": q}; m["q"].Where("tenant")`.
 
 ### Where Sessions go
 
