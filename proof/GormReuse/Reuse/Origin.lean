@@ -135,10 +135,6 @@ theorem Entry.operand_hand {e : Entry} {id s : Nat} {c : Callee} (h : e.op = .ha
   obtain ⟨op, b, p, pa⟩ := e
   simp only at h; subst h; rfl
 
-/-- The use that an instruction makes of its operand (`handleCall`,
-`handleHand`). -/
-def Entry.asUse (e : Entry) : Use := ⟨e.blk, e.pos, e.uid.getD 0, e.path⟩
-
 /-- A record `(r, u)` is of an instruction of the program, whose operand has
 `r` among its roots. -/
 def Ctx.Origin (x : Ctx) (ru : Val × Use) : Prop :=
@@ -446,13 +442,72 @@ theorem Trk.reuse_origin {x : Ctx} {t : Trk} (hinv : t.Inv x) {rep : Report}
       obtain ⟨s, _, rfl⟩ := hrep
       simp at hk
 
+theorem Ctx.mem_aliasedRootsOf {x : Ctx} {v r : Val} (h : r ∈ x.aliasedRootsOf v) :
+    r ∈ x.mutableRoots v := by
+  unfold Ctx.aliasedRootsOf at h
+  cases hm : x.mutableRoots v with
+  | nil => simp [hm] at h
+  | cons a l =>
+    simp only [hm, List.mem_cons] at h ⊢
+    rcases h with h | h
+    · exact Or.inl h
+    · exact Or.inr (List.mem_filter.1 h).1
+
+theorem Ctx.mem_valueRoots {x : Ctx} {e : Entry} {r : Val} {b : Bool} (h : (r, b) ∈ x.valueRoots e) :
+    ∃ v i, e.operand = some v ∧ e.uid = some i ∧ r ∈ x.mutableRoots v := by
+  unfold Ctx.valueRoots at h
+  cases hop : e.op with
+  | call c =>
+    refine ⟨c.recv, c.id, Entry.operand_call hop, Entry.uid_call hop, ?_⟩
+    simp only [hop] at h
+    cases hc : c.cls <;> simp only [hc] at h
+    case branch | immutableReturning | read =>
+      obtain ⟨r', hr', heq⟩ := List.mem_map.1 h
+      cases heq
+      exact Ctx.mem_aliasedRootsOf hr'
+    all_goals simp at h
+  | hand id src c =>
+    refine ⟨src, id, Entry.operand_hand hop, Entry.uid_hand hop, ?_⟩
+    simp only [hop] at h
+    split at h
+    · simp at h
+    · obtain ⟨r', hr', heq⟩ := List.mem_map.1 h
+      cases heq
+      exact Ctx.mem_aliasedRootsOf hr'
+  | phi d id es => simp [hop] at h
+
+/-- A report of `detectCarried` is about two instructions, as those of
+`DetectViolations` are. -/
+theorem Ctx.carried_origin {x : Ctx} {rep : Report} (h : rep ∈ x.carried) : x.ReuseOrigin rep := by
+  unfold Ctx.carried at h
+  obtain ⟨r, _, hr⟩ := List.mem_flatMap.1 h
+  unfold Ctx.checkCarried at hr
+  obtain ⟨t, ht, hf⟩ := List.mem_filterMap.1 hr
+  split at hf
+  case isFalse => cases hf
+  case isTrue hroot =>
+    obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.1 hf
+    have hmem := List.mem_of_find?_eq_some hs
+    have hcond := List.find?_some hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+    obtain ⟨⟨⟨hb, hlt⟩, hreach⟩, _⟩ := hcond
+    obtain ⟨es, hes, rfl⟩ := List.mem_map.1 hmem
+    obtain ⟨et, het, rfl⟩ := List.mem_map.1 ht
+    obtain ⟨⟨r', b⟩, hrt, hreq⟩ := List.any_eq_true.1 hroot
+    simp only [beq_iff_eq] at hreq
+    subst hreq
+    obtain ⟨vs, i, hvs, hi, hrs⟩ := Ctx.mem_valueRoots (List.contains_iff_mem.1 hb)
+    obtain ⟨vt, j, hvt, hj, hrt'⟩ := Ctx.mem_valueRoots hrt
+    exact ⟨es, mem_sortEntries hes, et, mem_sortEntries het, vs, vt, r', i, hvs, hvt, hi,
+      by simp [hj], rfl, hi, hrs, hrt', hlt, hreach⟩
+
 /-- A report of `analyze` is one of the records, so it is of the instructions
 of the program. -/
 theorem Ctx.reuse_origin (x : Ctx) (needs : Callee → Bool) {rep : Report}
     (h : rep ∈ x.analyze needs) (hk : rep.kind = Kind.reuse) :
     x.FoundOrigin rep ∨ x.ReuseOrigin rep := by
   have hinv := Trk.record_inv x needs
-  have hall : rep ∈ ((x.record needs).found ++ (x.record needs).detect) := by
+  have hall : rep ∈ ((x.record needs).found ++ (x.record needs).detect ++ x.carried) := by
     unfold Ctx.analyze at h
     simp only at h
     have : ∀ (l acc : List Report), rep ∈ l.foldl (fun acc r =>
@@ -475,7 +530,9 @@ theorem Ctx.reuse_origin (x : Ctx) (needs : Callee → Bool) {rep : Report}
     rcases this _ _ h with h' | h'
     · simp at h'
     · exact h'
-  exact Trk.reuse_origin hinv hall hk
+  rcases List.mem_append.1 hall with h | h
+  · exact Trk.reuse_origin hinv h hk
+  · exact Or.inr (Ctx.carried_origin h)
 
 theorem Prog.reuse_origin (p : Prog) (needs : Callee → Bool) {rep : Report}
     (h : rep ∈ p.analyze needs) (hk : rep.kind = Kind.reuse) :

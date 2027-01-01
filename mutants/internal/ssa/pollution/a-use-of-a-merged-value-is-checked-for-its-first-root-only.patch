@@ -5,7 +5,7 @@ Check: go test -count=1 -run 'TestAnalyzer$/gormreuse$' .
 diff --git a/internal/ssa/pollution/carry.go b/internal/ssa/pollution/carry.go
 --- a/internal/ssa/pollution/carry.go
 +++ b/internal/ssa/pollution/carry.go
-@@ -57,7 +57,7 @@
+@@ -34,7 +34,7 @@
  			}
  		}
  	}

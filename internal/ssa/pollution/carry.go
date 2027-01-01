@@ -10,29 +10,6 @@ import (
 	"github.com/mpyw/gormreuse/internal/ssa/callsite"
 )
 
-// ValueUse is one use of a *gorm.DB value, with every root the value may hold.
-// The other records of a Tracker are per root. This one is per value, and
-// tells when two uses read one value (#454).
-type ValueUse struct {
-	// Value is what Instr reads: the *gorm.DB, an interface that boxes it, or
-	// the address of a variable that holds it.
-	Value ssa.Value
-	Instr ssa.Instruction
-	Pos   token.Pos
-	Mode  callsite.SiteMode
-
-	// Branched are the roots that the use branches, and Others those that it
-	// only reads or reassigns. First is the one that the tracer resolves Value
-	// to, which the per-root records have the use under.
-	Branched, Others []ssa.Value
-	First            ssa.Value
-}
-
-// RecordValueUse records a use for detectCarried.
-func (t *Tracker) RecordValueUse(use ValueUse) {
-	t.valueUses = append(t.valueUses, use)
-}
-
 // detectCarried reports the reuses of a value that may hold one of several
 // roots, for the roots that the other checks leave out (#454). When a use
 // branches a value and another use reads the same value after it, the value
@@ -46,7 +23,7 @@ func (t *Tracker) RecordValueUse(use ValueUse) {
 // withholds one where it would change a query. A fix of each root by itself
 // would not know that.
 //
-//declscope:shared // tracker.go's DetectViolations runs it after the checks by root
+//declscope:shared // tracker.go runs it after the checks by root
 func (t *Tracker) detectCarried() {
 	// The roots that some use has besides its first. No other root is found.
 	merged := make(map[ssa.Value]bool)

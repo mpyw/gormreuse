@@ -1,0 +1,16 @@
+the lean model checks a merged value for its first root only
+
+Check: go test -tags leanmodel -count=1 -run TestLeanReuseVerdict .
+
+diff --git a/proof/GormReuse/Reuse/Verdict.lean b/proof/GormReuse/Reuse/Verdict.lean
+--- a/proof/GormReuse/Reuse/Verdict.lean
++++ b/proof/GormReuse/Reuse/Verdict.lean
+@@ -423,7 +423,7 @@
+   us.filterMap fun t =>
+     if t.2.any (·.1 == r) then
+       (us.find? fun s => s.2.contains (r, true) && s.1.pos < t.1.pos && reach s.1.asUse t.1.asUse
+-        && s.1.operand.any (x.carries t.1 x.fuel s.1.pos s.1.path)).map
++        && s.1.operand.any (fun _ => false)).map
+           fun s => ⟨.reuse, t.1.uid.getD 0, some r, s.1.uid⟩
+     else none
+ 

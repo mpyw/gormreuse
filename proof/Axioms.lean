@@ -133,9 +133,12 @@ import GormReuse
 #print axioms GormReuse.Reuse.clone_stable
 #print axioms GormReuse.Reuse.consistent_congr
 #print axioms GormReuse.Reuse.consistent_prefix
+#print axioms GormReuse.Reuse.Ctx.carried_origin
 #print axioms GormReuse.Reuse.Ctx.defOf_spec
 #print axioms GormReuse.Reuse.Ctx.exact_mutableRoots
 #print axioms GormReuse.Reuse.Ctx.exact_roots
+#print axioms GormReuse.Reuse.Ctx.mem_aliasedRootsOf
+#print axioms GormReuse.Reuse.Ctx.mem_valueRoots
 #print axioms GormReuse.Reuse.Ctx.origin_pair
 #print axioms GormReuse.Reuse.Ctx.reuse_origin
 #print axioms GormReuse.Reuse.dedup_flatMap_singleton

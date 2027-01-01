@@ -96,6 +96,17 @@ func mergedValueDeferAddress(db *gorm.DB, take func(**gorm.DB)) {
 	defer take(&db) // want `\*gorm\.DB reused: second branch from mutable root`
 }
 
+// mergedValueReadAfterElse: the else block comes after the join in go/ssa, so
+// the Debug is handled before the Find that uses db.
+func mergedValueReadAfterElse(db *gorm.DB, c bool) *gorm.DB {
+	if c {
+		db = db.Where("a")
+	} else {
+		db.Find(nil)
+	}
+	return db.Debug() // want `\*gorm\.DB reused: second branch from mutable root`
+}
+
 // mergedValueReplaced: the variable gets another value before the last use,
 // so that use reads none of the merged ones.
 func mergedValueReplaced(db, other *gorm.DB) {

@@ -1662,6 +1662,8 @@ db.Count(nil) // db is the parameter, or the result of build that Find has used
 
 So the variables of a swap never hold one value, and a value of an earlier loop iteration is not taken for that of a later one.
 
+It also finds a reuse that the order of the blocks hides. In `if c { db = db.Where("a") } else { db.Find(nil) }; db.Debug()`, go/ssa numbers the `else` block after the join, so `Debug` is handled before `Find` is recorded. `proof/GormReuse/Reuse/Verdict.lean` ports the rule for programs with no loop or closure.
+
 <details><summary>Decisions</summary>
 
 - **A use that is reported already gets no second root.** With one, each root's fix is written by itself. It then adds a Session to a value that the first root's fix leaves alone because a Session would change a query (`discardedChainOnOtherEdge` in `fix_discarded_on_edge.go`).
