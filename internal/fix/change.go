@@ -78,6 +78,38 @@ func (g *Generator) changedElsewhere(v pollution.Violation, noDiscarded bool) bo
 	return deferChanges > 0 && (deferUses > 1 || deferRepeats)
 }
 
+// changedByDiscard reports whether a discarded chain such as q.Where("a")
+// may change root in place, and is not in reassigned, the chains that the fix
+// assigns to their variable. The uses of a violation are those of one function.
+// So for a root that a closure captures, they leave out a chain in the function
+// around the closure, or in another closure:
+//
+//	q.Where("a")
+//	f := func() {
+//		q.Find(&x)
+//		q.Find(&y) // reported
+//	}
+//
+// With a Session at the root, both queries would lose "a". So would they if the
+// chain changes a value merged with root, which gets a Session too (see
+// mergedEdges).
+//
+//declscope:shared // generator.go's Generate withholds the fix with it
+func (g *Generator) changedByDiscard(root ssa.Value, uses []pollution.UsageInfo, reassigned map[token.Pos]token.Pos) bool {
+	values := append([]ssa.Value{root}, g.mergedEdges(root, uses)...)
+	for _, f := range withClosures(root.Parent()) {
+		discards := g.changeStatementsOf(f).discards
+		for _, value := range values {
+			for _, pos := range discards[value] {
+				if _, ok := reassigned[pos]; !ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // finisherErrorChanges reports whether a Session at the root would change
 // which error, or which RowsAffected, v's queries report (#372). On a mutable
 // root a query's result is the root itself, so its Error carries the errors
@@ -185,6 +217,11 @@ type changeStatements struct {
 	stateReads map[ssa.Value]bool
 	//declscope:private
 	byRoot map[ssa.Value][]changeStatement
+	// discards holds where each discarded chain starts (see
+	// discardedChainToReassign), by each root that it may change.
+	//
+	//declscope:private
+	discards map[ssa.Value][]token.Pos
 }
 
 // changeStatement is a go or defer statement that uses a root, and whether it
@@ -201,7 +238,7 @@ func (g *Generator) changeStatementsOf(f *ssa.Function) *changeStatements {
 	if stmts, ok := g.statements[f]; ok {
 		return stmts
 	}
-	stmts := &changeStatements{stateReads: make(map[ssa.Value]bool), byRoot: make(map[ssa.Value][]changeStatement)}
+	stmts := &changeStatements{stateReads: make(map[ssa.Value]bool), byRoot: make(map[ssa.Value][]changeStatement), discards: make(map[ssa.Value][]token.Pos)}
 	loopInfo := g.cfg.DetectLoops(f)
 	for _, block := range f.Blocks {
 		for _, instr := range block.Instrs {
@@ -210,6 +247,16 @@ func (g *Generator) changeStatementsOf(f *ssa.Function) *changeStatements {
 				if isGormStateField(instr) {
 					for _, root := range g.changeCarryingRoots(instr.X, loopInfo) {
 						stmts.stateReads[root] = true
+					}
+				}
+			case *ssa.Call:
+				site := g.tracer.Site(instr)
+				if !site.IsGormMethod() {
+					continue
+				}
+				if _, _, isChain := g.discardedChainToReassign(pollution.UsageInfo{Block: block, Pos: instr.Pos(), Method: site.Method(), Call: instr.Pos()}); isChain {
+					for _, root := range g.tracer.FindAllMutableRoots(site.Recv, loopInfo) {
+						stmts.discards[root] = append(stmts.discards[root], instr.Pos())
 					}
 				}
 			case *ssa.Go, *ssa.Defer:

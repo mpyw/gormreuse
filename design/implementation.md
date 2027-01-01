@@ -2378,6 +2378,7 @@ A discarded non-finisher statement such as `q.Where("a")` or `q.Where("a").Limit
 | A chain that starts with a Session-family call: `q.Session(s).Where("a")` | None needed. It never changes `q` |
 | A chain with a Session-family call before its last call: `q.Where("a").Session(s).Limit(1)` | **No fix.** Reassigning would add `Limit(1)` to `q` |
 | A receiver that is not the target variable: an alias, a method value, a captured variable, a use #68 reorders | **No fix** |
+| A chain that the uses of the violation do not list, such as one outside the closure that reuses the root (`changedByDiscard`, #463) | **No fix** |
 
 <details><summary>Examples of each statement</summary>
 
@@ -2461,6 +2462,7 @@ Limitations:
 
 - A discarded statement whose effect no later query sees still blocks the fix. An example is a final `q.Where("after")` when a stored closure captures `q` (`whereOnlyStoredClosure` in `evil.go`). Proving that no later use exists would need alias and loop analysis.
 - Other ways of keeping a chain's effect away from its root, such as `_ = q.Where("a")`, are not treated as discarded statements.
+- A hand-off outside the closure that reuses the root, such as `applyTenant(q)` before `f := func() { q.Find(&a); q.Find(&b) }`, is not seen. The fix drops what it changes (#463).
 
 ### Where Sessions go
 

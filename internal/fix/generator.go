@@ -248,6 +248,12 @@ func (g *Generator) Generate(v pollution.Violation) []analysis.SuggestedFix {
 		return fallback
 	}
 
+	// So would a discarded statement that the uses of this violation do not
+	// list, such as one in the function around the closure that reads the root.
+	if g.changedByDiscard(root, allUses, reassigned) {
+		return fallback
+	}
+
 	// A query whose error nothing reads leaves it on a mutable root, and a
 	// later query reports it and is skipped. A Session would let that query
 	// run and report its own outcome (#372).

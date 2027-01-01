@@ -4901,6 +4901,23 @@ A discarded statement cannot be reassigned. Here it is on a variable captured by
 
 ```go
 q := db.Where("base")
+q.Where("a")
+find := func() {
+    q.Where("b").Find(nil)
+    q.Where("c").Find(nil)
+}
+find()
+```
+
+</td><td>
+
+The same, with the discarded statement outside the closure that reuses `q`.
+
+</td></tr>
+<tr><td>
+
+```go
+q := db.Where("base")
 q.Where("a").Session(s).Limit(1)
 q.Where("b").Find(nil)
 q.Where("c").Find(nil)
