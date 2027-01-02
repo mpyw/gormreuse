@@ -154,6 +154,8 @@ gormreuse/
 ├── func_test.go                 # enclosingFuncName: the function declaration holding a position
 ├── convergence_test.go          # TestFixesConverge: one pass of fixes leaves no diagnostic
 ├── fix_property_test.go         # TestPropertyFixSettles: repeated -fix runs over generated functions with loops and closures compile, add no report and settle
+├── fix_property_sql_test.go     # TestPropertyFixPreservesQueries: those functions build the same SQL on real gorm before and after -fix
+├── fix_property_order_test.go   # TestPropertyOrder: the order of functions, files and packages changes no report and no fix
 ├── determinism_test.go          # TestDeterministicDiagnostics: same output on every run
 ├── limitation_test.go           # Known Limitations lists every [LIMITATION] fixture, here and in the README
 ├── docs_test.go                 # These notes name only code that exists; the README pins name the latest release
@@ -2415,6 +2417,7 @@ A discarded non-finisher statement such as `q.Where("a")` or `q.Where("a").Limit
 | A chain that starts with a Session-family call: `q.Session(s).Where("a")` | None needed. It never changes `q` |
 | A chain with a Session-family call before its last call: `q.Where("a").Session(s).Limit(1)` | **No fix.** Reassigning would add `Limit(1)` to `q` |
 | A receiver that is not the target variable: an alias, a method value, a captured variable, a use #68 reorders | **No fix** |
+| A chain that the uses of the violation do not list, such as one outside the closure that reuses the root (`changedByDiscard`, #463) | **No fix** |
 
 <details><summary>Examples of each statement</summary>
 
@@ -2498,6 +2501,9 @@ Limitations:
 
 - A discarded statement whose effect no later query sees still blocks the fix. An example is a final `q.Where("after")` when a stored closure captures `q` (`whereOnlyStoredClosure` in `evil.go`). Proving that no later use exists would need alias and loop analysis.
 - Other ways of keeping a chain's effect away from its root, such as `_ = q.Where("a")`, are not treated as discarded statements.
+- Outside the closure that reuses the root, only a discarded statement on the root is seen. The fix drops a change that is made any other way (#463), here before `f := func() { q.Find(&a); q.Find(&b) }`:
+  - by a hand-off, such as `applyTenant(q)`;
+  - through a map, a slice element or a channel that holds the root, such as `m := map[string]*gorm.DB{"q": q}; m["q"].Where("tenant")`.
 
 ### Where Sessions go
 
@@ -3190,6 +3196,8 @@ The failure message of `TestGoldenFiles` prints the same command. Rendering a `.
 | --- | --- |
 | `TestEachFixCompiles` | Applies each diagnostic's fix on its own to the same packages and to `converge`, and type-checks each variant of the package (#200) |
 | `TestPropertyFixSettles` | Runs `-fix` four times over 2,000 generated functions with loops, closures, hand-offs, `defer` and `go` (#428). The code must compile after each run. No run may add a report, and the second must be the last that changes anything. At most `fixPropertyKnown` functions may break the last two, in the way #454 explains, and none may need a fourth run |
+| `TestPropertyFixPreservesQueries` | Runs 1,000 of those functions on real gorm before and after one run of `-fix`, each on six paths and with mutable and isolated arguments, and compares the SQL of each query (#428). A third version of each function shares no Statement: each use works on a copy, and a discarded statement is assigned to its variable. The fixed query may have no condition that the original lacks. It must keep each one that the original and the third version share, so it may lose only what the reuse leaked. Where the original leaks nothing, both must build the same SQL. |
+| `TestPropertyOrder` | Analyzes 30 generated packages, whose functions call each other, in four orders of functions, files and packages (#428). Each order must give the same reports and the same fixed functions. Short call chains make the report at one end depend on the code at the other |
 | `TestFixesConverge` | Applies the fixes to each fixture in `testdata/src/converge`, then lints the fixed output again. It analyzes the package once, and re-lints all the fixed files as one package |
 
 `TestFixesConverge` fails when the directory has no fixture, when a fixture's fixes change nothing, when the fixed output does not type-check, or when any diagnostic remains. So every fixture there must need a fix, and one pass of fixes must resolve all of it.
@@ -3284,6 +3292,7 @@ The `e2e/internal/` directory holds tests that verify actual GORM SQL behavior w
 | `scopes_session_test.go` | Which Session-family calls inside a `Scopes` callback leak the transaction (go-gorm/gorm#7592): only a returned one. Also the exceptions in [Session and Debug copies](#session-and-debug-copies): a `Session()`/`Debug()` copy of a mid-chain value sees later changes to it, and `Session{Initialized: true}` returns a mid-chain value |
 | `subquery_test.go` | A subquery, group condition or Joins condition argument is only read. A change to it before the outer query runs leaks into that query ([Subquery and condition arguments](#subquery-and-condition-arguments)) |
 | `fixsql_test.go` | Suggested fixes keep every condition the code applied ([Discarded statements](#discarded-statements-under-a-session-fix)) |
+| `fix_property_test.go` | The queries of generated functions before and after `-fix`. `TestPropertyFixPreservesQueries` of the main module generates them and runs it with `go test -overlay`. Without the overlay it is skipped |
 | `runtime_lean_test.go` | With the `leanmodel` tag: generated calls give the same result on gorm and on the Lean port of gorm (`proof/GormReuse/Gorm`) |
 | `TestFixsqlCasesCoverBefore` | Fails when an exported function of `fixsql/before` is in no case list. A topic's test file registers its cases with `registerFixsqlCases` |
 
