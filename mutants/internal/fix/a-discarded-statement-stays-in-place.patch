@@ -1,0 +1,17 @@
+a discarded statement stays in place
+
+Check: go test -count=1 -run TestPropertyFixPreservesQueries .
+
+diff --git a/internal/fix/generator.go b/internal/fix/generator.go
+index ca01e59..ac280cd 100644
+--- a/internal/fix/generator.go
++++ b/internal/fix/generator.go
+@@ -285,7 +285,7 @@ func (g *Generator) Generate(v pollution.Violation) []analysis.SuggestedFix {
+ 
+ 	// PHASE 1: Add reassignments for non-finisher uses (Rule 1)
+ 	for _, pos := range slices.Sorted(maps.Keys(reassigned)) {
+-		if edit := g.generateReassignmentEdit(pos, target); edit != nil {
++		if edit := g.generateReassignmentEdit(pos, target); edit != nil && edit.Pos == token.NoPos {
+ 			edits = append(edits, *edit)
+ 		}
+ 	}

@@ -1,0 +1,17 @@
+the callers of a pure function are not checked again
+
+Check: go test -count=1 -run TestPropertyOrder .
+
+diff --git a/internal/pure.go b/internal/pure.go
+index 8af21d5..4bc34a2 100644
+--- a/internal/pure.go
++++ b/internal/pure.go
+@@ -96,7 +96,7 @@ func validatePureFuncs(
+ 			continue
+ 		}
+ 		for _, caller := range callers[fn] {
+-			if !queued[caller] {
++			if !queued[caller] && len(queue) < 0 {
+ 				queued[caller] = true
+ 				queue = append(queue, caller)
+ 			}
