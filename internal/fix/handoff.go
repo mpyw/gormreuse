@@ -145,11 +145,10 @@ func (g *Generator) HandoffFinisherOnlyParams(fn *ssa.Function) []int {
 //
 //declscope:shared // change.go's changedByDiscard withholds the fix of such a root
 func (g *Generator) handoffsSeen() map[ssa.Value]bool {
-	c := &g.handoffs
-	if c.seen != nil {
-		return c.seen
+	if g.handoffs.seen != nil {
+		return g.handoffs.seen
 	}
-	c.seen = make(map[ssa.Value]bool)
+	seen := make(map[ssa.Value]bool)
 	// reads holds the parameters that their function changes, and whether it
 	// reads them too. A parameter is queued again when that becomes true.
 	reads := make(map[*ssa.Parameter]bool)
@@ -175,17 +174,22 @@ func (g *Generator) handoffsSeen() map[ssa.Value]bool {
 		queue = queue[1:]
 		fn := p.Parent()
 		for _, call := range g.callsOf(origin.Declared(fn)) {
-			// Params starts with the receiver, which Args leaves out.
-			arg := slices.Index(fn.Params, p) - (len(fn.Params) - len(call.site.Args))
-			for _, root := range g.tracer.FindAllMutableRoots(call.site.Args[arg], g.cfg.DetectLoops(call.caller)) {
+			// Params starts with the receiver, which Args leaves out. Only a
+			// method of gorm itself has a *gorm.DB receiver.
+			arg := call.site.Recv
+			if i := slices.Index(fn.Params, p) - (len(fn.Params) - len(call.site.Args)); i >= 0 {
+				arg = call.site.Args[i]
+			}
+			for _, root := range g.tracer.FindAllMutableRoots(arg, g.cfg.DetectLoops(call.caller)) {
 				if reads[p] {
-					c.seen[root] = true
+					seen[root] = true
 				}
 				add(root, reads[p])
 			}
 		}
 	}
-	return c.seen
+	g.handoffs.seen = seen // only now, so that a panic leaves no part of it
+	return seen
 }
 
 // handoffReadsParam reports whether the function of p, which changes p in
