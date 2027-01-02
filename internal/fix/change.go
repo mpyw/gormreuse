@@ -223,8 +223,6 @@ type changeStatements struct {
 	byRoot map[ssa.Value][]changeStatement
 	// discards holds where each discarded chain starts (see
 	// discardedChainToReassign), by each root that it may change.
-	//
-	//declscope:private
 	discards map[ssa.Value][]token.Pos
 }
 
@@ -238,6 +236,8 @@ type changeStatement struct {
 
 // changeStatementsOf returns the go and defer statements and the state reads of
 // f, keyed by root, building them on first use.
+//
+//declscope:shared // handoff.go reads the discarded chains of each function
 func (g *Generator) changeStatementsOf(f *ssa.Function) *changeStatements {
 	if stmts, ok := g.statements[f]; ok {
 		return stmts
