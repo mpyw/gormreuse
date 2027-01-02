@@ -47,8 +47,24 @@ type fixPropertyNode struct {
 	mid, tail string
 }
 
-// fixPropertyHeader is what the generated functions call.
-const fixPropertyHeader = `package fixprop
+// fixPropertyHelpers are the functions that the generated ones call.
+var fixPropertyHelpers = []string{
+	`func hand(db *gorm.DB) {
+	db.Where("helper_h").Find(nil)
+}
+`,
+	`func build(db *gorm.DB) *gorm.DB {
+	return db.Where("helper_b")
+}
+`,
+	`//gormreuse:pure
+func pure(db *gorm.DB) {
+}
+`,
+}
+
+// fixPropertyHeader starts the file of the generated functions.
+var fixPropertyHeader = `package fixprop
 
 import (
 	"context"
@@ -58,13 +74,7 @@ import (
 
 var _ = context.Background
 
-func hand(db *gorm.DB) { db.Where("h").Find(nil) }
-
-func build(db *gorm.DB) *gorm.DB { return db.Where("b") }
-
-//gormreuse:pure
-func pure(db *gorm.DB) {}
-`
+` + strings.Join(fixPropertyHelpers, "\n")
 
 type fixPropertyGen struct {
 	r    *rand.Rand
@@ -270,31 +280,33 @@ func fixPropertyRender(progs [][]*fixPropertyNode) string {
 	var b strings.Builder
 	b.WriteString(fixPropertyHeader)
 	line := 0
-	write := func(indent int, s string) {
-		fmt.Fprintf(&b, "%s%s // s%d\n", strings.Repeat("\t", indent), s, line)
-		line++
-	}
-	var block func(indent int, nodes []*fixPropertyNode)
-	block = func(indent int, nodes []*fixPropertyNode) {
-		for _, n := range nodes {
-			write(indent, n.head)
-			for i, inner := range n.blocks {
-				if i > 0 {
-					write(indent, n.mid)
-				}
-				block(indent+1, inner)
-			}
-			if n.tail != "" {
-				write(indent, n.tail)
-			}
-		}
-	}
 	for i, p := range progs {
 		fmt.Fprintf(&b, "\nfunc f%d(db, db2 *gorm.DB, c func() bool) {\n", i)
-		block(1, p)
+		fixPropertyWrite(&b, p, 1, &line)
 		b.WriteString("}\n")
 	}
 	return b.String()
+}
+
+// fixPropertyWrite writes a body. line counts the statements of the file, and
+// numbers their comments.
+func fixPropertyWrite(b *strings.Builder, nodes []*fixPropertyNode, indent int, line *int) {
+	write := func(s string) {
+		fmt.Fprintf(b, "%s%s // s%d\n", strings.Repeat("\t", indent), s, *line)
+		*line++
+	}
+	for _, n := range nodes {
+		write(n.head)
+		for i, inner := range n.blocks {
+			if i > 0 {
+				write(n.mid)
+			}
+			fixPropertyWrite(b, inner, indent+1, line)
+		}
+		if n.tail != "" {
+			write(n.tail)
+		}
+	}
 }
 
 var (
@@ -356,35 +368,46 @@ func (l *fixPropertyLoader) Import(path string) (*types.Package, error) {
 	return nil, fmt.Errorf("the generated package imports %s", path)
 }
 
+// load type-checks files, by path, as the package pkgPath. It returns what the
+// type checker refuses.
+func (l *fixPropertyLoader) load(t *testing.T, pkgPath string, files map[string]string) (*packages.Package, []string) {
+	t.Helper()
+	var errs []string
+	pkg := &packages.Package{
+		ID: pkgPath, Name: pkgPath, PkgPath: pkgPath, Fset: l.fset, TypesSizes: types.SizesFor("gc", runtime.GOARCH), Imports: l.deps,
+		TypesInfo: &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+			Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{}, Scopes: map[ast.Node]*types.Scope{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{}, FileVersions: map[*ast.File]string{},
+		},
+	}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if err := os.WriteFile(path, []byte(files[path]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		file, err := parser.ParseFile(l.fset, path, files[path], parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return nil, []string{err.Error()}
+		}
+		pkg.GoFiles, pkg.CompiledGoFiles = append(pkg.GoFiles, path), append(pkg.CompiledGoFiles, path)
+		pkg.Syntax = append(pkg.Syntax, file)
+	}
+	conf := types.Config{Importer: l, Sizes: pkg.TypesSizes, Error: func(err error) { errs = append(errs, err.Error()) }}
+	pkg.Types, _ = conf.Check(pkgPath, l.fset, pkg.Syntax, pkg.TypesInfo)
+	return pkg, errs
+}
+
 func (l *fixPropertyLoader) analyze(t *testing.T, source string, n int) fixPropertyPass {
 	t.Helper()
-	if err := os.WriteFile(l.path, []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	out := fixPropertyPass{source: source, reports: make([]map[string]bool, n), bodies: fixPropertyBodies(source, n)}
 	for i := range out.reports {
 		out.reports[i] = map[string]bool{}
 	}
-	file, err := parser.ParseFile(l.fset, l.path, source, parser.ParseComments|parser.SkipObjectResolution)
-	if err != nil {
-		out.errs = []string{err.Error()}
+	var pkg *packages.Package
+	if pkg, out.errs = l.load(t, "fixprop", map[string]string{l.path: source}); len(out.errs) > 0 {
 		return out
 	}
-	info := &types.Info{
-		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
-		Implicits: map[ast.Node]types.Object{}, Instances: map[*ast.Ident]types.Instance{}, Scopes: map[ast.Node]*types.Scope{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{}, FileVersions: map[*ast.File]string{},
-	}
-	sizes := types.SizesFor("gc", runtime.GOARCH)
-	conf := types.Config{Importer: l, Sizes: sizes, Error: func(err error) { out.errs = append(out.errs, err.Error()) }}
-	tpkg, _ := conf.Check("fixprop", l.fset, []*ast.File{file}, info)
-	if len(out.errs) > 0 {
-		return out
-	}
-	graph, err := checker.Analyze([]*analysis.Analyzer{gormreuse.Analyzer}, []*packages.Package{{
-		ID: "fixprop", Name: "fixprop", PkgPath: "fixprop", GoFiles: []string{l.path}, CompiledGoFiles: []string{l.path},
-		Fset: l.fset, Syntax: []*ast.File{file}, Types: tpkg, TypesInfo: info, TypesSizes: sizes, Imports: l.deps,
-	}}, nil)
+	graph, err := checker.Analyze([]*analysis.Analyzer{gormreuse.Analyzer}, []*packages.Package{pkg}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,11 +514,10 @@ func (l *fixPropertyLoader) check(t *testing.T, progs [][]*fixPropertyNode, coun
 	return wrong
 }
 
-// shrink takes statements out of the functions for as long as something stays
-// wrong with them, known or not as known says. It tries the candidates of all
-// the functions in one package, and returns what is wrong with each.
-func (l *fixPropertyLoader) shrink(t *testing.T, progs [][]*fixPropertyNode, known bool) (small [][]*fixPropertyNode, why []string) {
-	t.Helper()
+// fixPropertyShrink takes statements out of the functions for as long as check
+// says that something is wrong with them. It tries the candidates of all the
+// functions in one package, and returns what is wrong with each.
+func fixPropertyShrink(progs [][]*fixPropertyNode, check func([][]*fixPropertyNode) map[int]string) (small [][]*fixPropertyNode, why []string) {
 	small, why = slices.Clone(progs), make([]string, len(progs))
 	for {
 		var all [][]*fixPropertyNode
@@ -507,14 +529,14 @@ func (l *fixPropertyLoader) shrink(t *testing.T, progs [][]*fixPropertyNode, kno
 				}
 			}
 		}
-		wrong := l.check(t, all, map[string]int{})
+		wrong := check(all)
 		found, last := false, -1
 		for k, i := range owner {
-			if wrong[k].why == "" || wrong[k].known != known || i == last {
+			if wrong[k] == "" || i == last {
 				continue
 			}
 			last = i
-			why[i] = wrong[k].why
+			why[i] = wrong[k]
 			if k+1 < len(owner) && owner[k+1] == i {
 				small[i], found = all[k], true
 			}
@@ -602,6 +624,35 @@ const (
 	fixPropertyCount = 2000
 )
 
+// fixPropertyRunSeed returns the seed of a run. plain is false when
+// FIX_PROPERTY_SEED asks for other functions than those that the floors and the
+// caps are for.
+func fixPropertyRunSeed(t *testing.T) (seed uint64, plain bool) {
+	t.Helper()
+	seed = fixPropertySeed
+	if v := os.Getenv("FIX_PROPERTY_SEED"); v != "" {
+		var err error
+		if seed, err = strconv.ParseUint(v, 10, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return seed, seed == fixPropertySeed
+}
+
+// fixPropertyPrograms generates the functions of a run, and counts their
+// statements. plain is that of fixPropertyRunSeed.
+func fixPropertyPrograms(t *testing.T, n int, counts map[string]int) (progs [][]*fixPropertyNode, plain bool) {
+	t.Helper()
+	seed, plain := fixPropertyRunSeed(t)
+	progs = make([][]*fixPropertyNode, n)
+	for i := range progs {
+		g := &fixPropertyGen{r: rand.New(rand.NewPCG(seed, uint64(i)))}
+		progs[i] = fixPropertyUnread(g.block(fixPropertyScope{dbs: []string{"db", "db2", "db"}, ret: "return"}, 3, 2+g.r.IntN(5)))
+		fixPropertyCountKinds(counts, progs[i])
+	}
+	return progs, plain
+}
+
 // TestPropertyFixSettles runs -fix again and again over generated functions
 // with loops, closures, hand-offs, defer and go, and holds it to what no
 // single fixture shows (#428):
@@ -617,20 +668,8 @@ const (
 // FIX_PROPERTY_SEED runs it on other functions, without the floors and the cap.
 func TestPropertyFixSettles(t *testing.T) {
 	t.Parallel()
-	seed := uint64(fixPropertySeed)
-	if v := os.Getenv("FIX_PROPERTY_SEED"); v != "" {
-		var err error
-		if seed, err = strconv.ParseUint(v, 10, 64); err != nil {
-			t.Fatal(err)
-		}
-	}
 	counts := map[string]int{}
-	progs := make([][]*fixPropertyNode, fixPropertyCount)
-	for i := range progs {
-		g := &fixPropertyGen{r: rand.New(rand.NewPCG(seed, uint64(i)))}
-		progs[i] = fixPropertyUnread(g.block(fixPropertyScope{dbs: []string{"db", "db2", "db"}, ret: "return"}, 3, 2+g.r.IntN(5)))
-		fixPropertyCountKinds(counts, progs[i])
-	}
+	progs, plain := fixPropertyPrograms(t, fixPropertyCount, counts)
 	l := newFixPropertyLoader(t)
 	wrong := l.check(t, progs, counts)
 
@@ -646,7 +685,7 @@ func TestPropertyFixSettles(t *testing.T) {
 	for _, k := range slices.Sorted(maps.Keys(counts)) {
 		t.Logf("%-28s %d", k, counts[k])
 	}
-	if seed == fixPropertySeed {
+	if plain {
 		for kind, floor := range fixPropertyFloors {
 			if counts[kind] < floor {
 				t.Errorf("only %d of %q, and the floor is %d: the generator no longer makes that shape", counts[kind], kind, floor)
@@ -666,7 +705,15 @@ func TestPropertyFixSettles(t *testing.T) {
 // show reports the first few of progs, as small as they get.
 func (l *fixPropertyLoader) show(t *testing.T, progs [][]*fixPropertyNode, known bool) {
 	t.Helper()
-	small, why := l.shrink(t, progs[:min(len(progs), 5)], known)
+	small, why := fixPropertyShrink(progs[:min(len(progs), 5)], func(all [][]*fixPropertyNode) map[int]string {
+		out := map[int]string{}
+		for i, w := range l.check(t, all, map[string]int{}) {
+			if w.known == known {
+				out[i] = w.why
+			}
+		}
+		return out
+	})
 	bodies := fixPropertyBodies(fixPropertyRender(small), len(small))
 	for i := range small {
 		t.Errorf("%s\n\nbefore any fix:\n%s", why[i], bodies[i])

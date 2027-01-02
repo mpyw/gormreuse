@@ -1,0 +1,17 @@
+the callees of an inferred immutable-param are not tried again
+
+Check: go test -count=1 -run TestPropertyOrder .
+
+diff --git a/internal/infer.go b/internal/infer.go
+index 2def179..526a8cc 100644
+--- a/internal/infer.go
++++ b/internal/infer.go
+@@ -219,7 +219,7 @@ func inferImmutableParams(
+ 		queue = queue[:0]
+ 		for _, fn := range added {
+ 			for _, dep := range dependents[fn] {
+-				if !set.Inferred(dep) {
++				if !set.Inferred(dep) && len(added) < 0 {
+ 					queue = append(queue, dep)
+ 				}
+ 			}

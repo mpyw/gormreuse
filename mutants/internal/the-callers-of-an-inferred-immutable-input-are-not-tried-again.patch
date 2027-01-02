@@ -1,0 +1,26 @@
+the callers of an inferred immutable-input are not tried again
+
+Check: go test -count=1 -run TestPropertyOrder .
+
+diff --git a/internal/infer.go b/internal/infer.go
+index 2def179..11753e3 100644
+--- a/internal/infer.go
++++ b/internal/infer.go
+@@ -118,7 +118,7 @@ func inferImmutableInputs(
+ 			queue = queue[:0]
+ 			for _, fn := range added {
+ 				for _, i := range dependents[fn] {
+-					if !proved[i] {
++					if !proved[i] && len(added) < 0 {
+ 						queue = append(queue, i)
+ 					}
+ 				}
+@@ -130,7 +130,7 @@ func inferImmutableInputs(
+ 		if !progress {
+ 			return callbacks
+ 		}
+-		callbacks = collect()
++		return collect()
+ 	}
+ }
+ 
