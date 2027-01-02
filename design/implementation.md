@@ -148,6 +148,7 @@ gormreuse/
 ├── analyzer.go                  # Public Analyzer: file filtering, directive scans, buildssa, then internal.RunSSA
 ├── analyzer_test.go             # analysistest runs over the testdata packages
 ├── analyzer_internal_test.go    # Generated-file decision (cgo output)
+├── gorm_package_test.go        # TestGormPackage: package gorm itself, where a changed parameter can be the receiver
 ├── golden_test.go               # .golden/.diff fixtures: check, compile, regenerate
 ├── each_fix_test.go             # TestEachFixCompiles: each fix compiles when applied alone
 ├── cgo_test.go                  # cgoUnavailable: why the cgofile fixtures cannot load
@@ -2740,7 +2741,12 @@ The summary of an exported function travels as `facts.Func.FinisherOnly`, so a h
 **What keeps the fix.**
 
 - `changeSeenAfterEscape` keeps the fix of an escape that nothing can observe. That is the last use of the root, in no loop, when every use is in order (`usesOrdered`). `q.Find(&a); render(q)` keeps its Session.
-- A function that changes its parameter and reads it, such as `func find(p *gorm.DB) { p.Where("tenant"); p.Find(&x) }`, sees its own change, so `find(q)` as the last use of `q` has no fix (#467). `handoffsSeen` finds these parameters from the discarded statements of the package, and follows them back through the calls. It does not see a function of another package, a call through an interface or a func value whose function is not known, or a change that is not a discarded statement on the parameter.
+- A function that changes its parameter and reads it, such as `func find(p *gorm.DB) { p.Where("tenant"); p.Find(&x) }`, sees its own change, so `find(q)` as the last use of `q` has no fix (#467). `handoffsSeen` finds these parameters from the discarded statements of the package, and follows them back through the calls. These still lose the condition:
+  - a function of another package, and a call through an interface or a func value whose function is not known;
+  - a struct whose field holds the root, as in `repo{q}.find()`;
+  - a function that changes its parameter through a result it discards, as in `withTenant(p); p.Find(&x)`, where `withTenant` returns `p.Where("tenant")`;
+  - a variadic `ps ...*gorm.DB` whose elements the function changes and reads in a loop;
+  - `h(q, q)`, where `h` changes one parameter and reads the other.
 - An argument of a call that returns a `*gorm.DB`, other than a `*gorm.DB` method, always counts. `q = withTenant(q)` may return `q` itself, so the uses of its result see the change. A `*gorm.DB` method such as `base.Model(q)` returns a chain on its receiver.
 - Read-only uses do not escape: a subquery (`RecordPureUse`), a `//gormreuse:pure` function, and the `fmt`/`log`/`testing` variadics.
 - The field read on a finisher's result, as in `q.Where("a").Find(&x).Error`, keeps this check's fix. On a mutable root it also holds the errors of the queries before it, which [Errors left on the root](#errors-left-on-the-root) checks (#372). A read of the root's own field counts wherever it is, even before the first use. Telling the two apart needs ordering against the closures that may read it.

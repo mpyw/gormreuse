@@ -1,0 +1,17 @@
+a *gorm.DB receiver is read from the arguments
+
+Check: go test -count=1 -run TestGormPackage .
+
+diff --git a/internal/fix/handoff.go b/internal/fix/handoff.go
+index 3a86c1d..163bba1 100644
+--- a/internal/fix/handoff.go
++++ b/internal/fix/handoff.go
+@@ -177,7 +177,7 @@ func (g *Generator) handoffsSeen() map[ssa.Value]bool {
+ 			// Params starts with the receiver, which Args leaves out. Only a
+ 			// method of gorm itself has a *gorm.DB receiver.
+ 			arg := call.site.Recv
+-			if i := slices.Index(fn.Params, p) - (len(fn.Params) - len(call.site.Args)); i >= 0 {
++			if i := slices.Index(fn.Params, p) - (len(fn.Params) - len(call.site.Args)); i >= -1 {
+ 				arg = call.site.Args[i]
+ 			}
+ 			for _, root := range g.tracer.FindAllMutableRoots(arg, g.cfg.DetectLoops(call.caller)) {
