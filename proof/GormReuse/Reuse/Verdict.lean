@@ -387,6 +387,51 @@ def Trk.detect (t : Trk) : List Report :=
         (changes.find? fun s => s.pos < u.pos && copyPos < s.pos && reach s u).map
           fun s => ⟨.alias, u.id, none, some s.id⟩)
 
+/-- The use that an instruction makes of its operand (`handleCall`,
+`handleHand`). -/
+def Entry.asUse (e : Entry) : Use := ⟨e.blk, e.pos, e.uid.getD 0, e.path⟩
+
+/-- The roots that a use of a value has (`siteUse.recordValue`), each with
+whether the use branches it. A call that reassigns the variable, and a read, do
+not. -/
+def Ctx.valueRoots (x : Ctx) (e : Entry) : List (Val × Bool) :=
+  match e.op with
+  | .call c =>
+    match c.cls with
+    | .stateOnly | .stateOnlySelf => []
+    | .immutableReturning | .read => (x.aliasedRootsOf c.recv).map (·, false)
+    | .branch => (x.aliasedRootsOf c.recv).map fun r => (r, !x.isAssignment c r)
+  | .hand _ src c => if c.trusted then [] else (x.aliasedRootsOf src).map (·, true)
+  | .phi .. => []
+
+/-- `Tracker.followCarried`, for a program with no loop, variable or closure:
+whether `t` reads the value that `v` has at position `pos` in the arms `path`.
+The value goes into a `Phi` by an edge whose arms control can still take. -/
+def Ctx.carries (x : Ctx) (t : Entry) : Nat → Nat → List (Nat × Bool) → Val → Bool
+  | 0, _, _, _ => false
+  | n + 1, pos, path, v =>
+    (t.operand == some v && pos < t.pos && !exclusive path t.path)
+      || x.entries.any fun e =>
+        match e.op with
+        | .phi d _ es => pos < e.pos && es.any (fun u => u.1 == v && !exclusive path u.2)
+            && x.carries t n e.pos e.path d
+        | _ => false
+
+/-- The uses that read a value which an earlier use branched, for a root that
+both have (`Tracker.detectCarried`). -/
+def Ctx.checkCarried (x : Ctx) (us : List (Entry × List (Val × Bool))) (r : Val) : List Report :=
+  us.filterMap fun t =>
+    if t.2.any (·.1 == r) then
+      (us.find? fun s => s.2.contains (r, true) && s.1.pos < t.1.pos && reach s.1.asUse t.1.asUse
+        && s.1.operand.any (x.carries t.1 x.fuel s.1.pos s.1.path)).map
+          fun s => ⟨.reuse, t.1.uid.getD 0, some r, s.1.uid⟩
+    else none
+
+/-- `Tracker.detectCarried`. -/
+def Ctx.carried (x : Ctx) : List Report :=
+  let us := (sortEntries x.entries).map fun e => (e, x.valueRoots e)
+  (dedup (us.flatMap fun u => (u.2.filter (·.2)).map (·.1))).flatMap (x.checkCarried us)
+
 /-- Handles every entry of a function, in order. -/
 def Ctx.record (x : Ctx) (needs : Callee → Bool) : Trk :=
   (sortEntries x.entries).foldl (fun t e =>
@@ -396,11 +441,11 @@ def Ctx.record (x : Ctx) (needs : Callee → Bool) : Trk :=
     | .phi .. => t) {}
 
 /-- `Analyzer.Analyze` for one function: the violations the handlers found,
-then those that `DetectViolations` finds. Two of a kind at one statement are
+then those that `DetectViolations` finds, last those of `detectCarried`. Two of a kind at one statement are
 one report (`reportKey`). -/
 def Ctx.analyze (x : Ctx) (needs : Callee → Bool) : List Report :=
   let t := x.record needs
-  let all := t.found ++ t.detect
+  let all := t.found ++ t.detect ++ x.carried
   all.foldl (fun acc r =>
     if acc.any (fun r' => r'.kind == r.kind && r'.id == r.id) then acc else acc ++ [r]) []
 

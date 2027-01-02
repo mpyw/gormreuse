@@ -2,6 +2,16 @@
 
 These notes say what changes for users in each release, and what to do about it. The full commit list of each release is on [GitHub Releases](https://github.com/mpyw/gormreuse/releases). Releases up to 0.22.0 have their notes there only.
 
+## Unreleased
+
+### New diagnostics
+
+| Now reported | Example | What to do |
+| --- | --- | --- |
+| A second use of a value that may be one of several mutable ones, when the first of them is not used twice (#454) | `for range 3 { db = build(db); for range 3 { db.Find(nil) } }; db.Count(nil)`: the `Count` uses a result of `build` again | Add the `Session` to the value that the message names. `-fix` does it where it is safe |
+
+`-fix` can still need three runs for a variable that is assigned more than one mutable value (#454).
+
 ## 0.26.0 (2026-12-25)
 
 ### New diagnostics

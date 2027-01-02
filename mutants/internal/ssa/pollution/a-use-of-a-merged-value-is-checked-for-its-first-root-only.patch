@@ -1,0 +1,16 @@
+a use of a merged value is checked for its first root only
+
+Check: go test -count=1 -run 'TestAnalyzer$/gormreuse$' .
+
+diff --git a/internal/ssa/pollution/carry.go b/internal/ssa/pollution/carry.go
+--- a/internal/ssa/pollution/carry.go
++++ b/internal/ssa/pollution/carry.go
+@@ -34,7 +34,7 @@
+ 			}
+ 		}
+ 	}
+-	if len(merged) == 0 {
++	if true {
+ 		return
+ 	}
+ 	reported := make(map[token.Pos]bool)

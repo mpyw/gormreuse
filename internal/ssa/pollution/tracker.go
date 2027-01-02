@@ -31,6 +31,11 @@
 //     These CHECK for pollution but don't pollute themselves
 //
 // A pure use after a polluting use is still a violation (polluted root).
+//
+// The tracker is the core of the package: every other file works on its
+// records.
+//
+//declscope:core
 package pollution
 
 import (
@@ -46,6 +51,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/mpyw/gormreuse/internal/effort"
+	"github.com/mpyw/gormreuse/internal/ssa/callsite"
 	"github.com/mpyw/gormreuse/internal/ssa/cfg"
 )
 
@@ -115,6 +121,24 @@ type aliasUse struct {
 	argument bool
 }
 
+// ValueUse is one use of a *gorm.DB value, with every root the value may hold.
+// The other records of a Tracker are per root. This one is per value, and
+// tells when two uses read one value (#454).
+type ValueUse struct {
+	// Value is what Instr reads: the *gorm.DB, an interface that boxes it, or
+	// the address of a variable that holds it.
+	Value ssa.Value
+	Instr ssa.Instruction
+	Pos   token.Pos
+	Mode  callsite.SiteMode
+
+	// Branched are the roots that the use branches, and Others those that it
+	// only reads or reassigns. First is the one that the tracer resolves Value
+	// to, which the per-root records have the use under.
+	Branched, Others []ssa.Value
+	First            ssa.Value
+}
+
 // mayUse is a branch made through a value that may hold the root, but that
 // the tracer resolves to another root first (see the mayUses field doc).
 // ordered is set for a plain call, whose position orders it with the other
@@ -179,25 +203,51 @@ type Tracker struct {
 	// a.Find(nil) would see no earlier branch of a. A may use is checked only
 	// against the root's own uses, never against another may use: two values
 	// that may each hold the root can be exclusive, as the variables of a swap
-	// in a loop are.
+	// in a loop are. detectCarried pairs the uses of one value.
 	mayUses map[ssa.Value][]mayUse
 
+	// valueUses are the uses by value, with every root each value may hold
+	// (see detectCarried).
+	//
+	//declscope:shared // carry.go pairs them
+	valueUses []ValueUse
+
 	// violations tracks detected violations.
+	//
+	//declscope:shared // carry.go adds to them, and skips a position that has one
 	violations []Violation
 
 	// cfgAnalyzer for reachability checks.
+	//
+	//declscope:shared // carry.go asks it where a value may go
 	cfgAnalyzer CFGAnalyzer
 
 	// fset renders root/first-branch positions in diagnostic messages. May be
 	// nil (positions are then omitted).
 	fset *token.FileSet
 
-	// invocationSites maps a closure to the block of its one known invocation
+	// invocations maps a closure to its one known invocation
 	// in the enclosing function (a single plain call, IIFE included). A use in
 	// such a closure is compared with uses elsewhere at that block, so the CFG
 	// decides whether the two can both run (#179). Closures that are missing
 	// here (several call sites, defer, go, passed or stored) stay conservative.
-	invocationSites map[*ssa.Function]*ssa.BasicBlock
+	//
+	//declscope:shared // carry.go leaves a closure at its call
+	invocations map[*ssa.Function]invocation
+
+	// invoked maps a call to the closures whose one known invocation it is.
+	//
+	//declscope:shared // carry.go enters the closures at it
+	invoked map[*ssa.Call][]*ssa.MakeClosure
+}
+
+// invocation is the one known call of a closure, in the function that makes
+// the closure.
+type invocation struct {
+	//declscope:shared // carry.go maps the captured variables with it
+	closure *ssa.MakeClosure
+	//declscope:shared // carry.go goes on after it
+	call *ssa.Call
 }
 
 // CFGAnalyzer interface for control flow analysis.
@@ -219,14 +269,21 @@ func New(cfgAnalyzer CFGAnalyzer, fset *token.FileSet) *Tracker {
 		mayUses:         make(map[ssa.Value][]mayUse),
 		cfgAnalyzer:     cfgAnalyzer,
 		fset:            fset,
-		invocationSites: make(map[*ssa.Function]*ssa.BasicBlock),
+		invocations:     make(map[*ssa.Function]invocation),
+		invoked:         make(map[*ssa.Call][]*ssa.MakeClosure),
 	}
 }
 
-// RecordInvocationSite records site as the block of the one known invocation
-// of the closure fn (see the invocationSites field doc).
-func (t *Tracker) RecordInvocationSite(fn *ssa.Function, site *ssa.BasicBlock) {
-	t.invocationSites[fn] = site
+// RecordInvocation records call as the one known invocation of the closure mc
+// (see the invocations field doc).
+func (t *Tracker) RecordInvocation(mc *ssa.MakeClosure, call *ssa.Call) {
+	t.invocations[mc.Fn.(*ssa.Function)] = invocation{mc, call}
+	t.invoked[call] = append(t.invoked[call], mc)
+}
+
+// RecordValueUse records a use for detectCarried.
+func (t *Tracker) RecordValueUse(use ValueUse) {
+	t.valueUses = append(t.valueUses, use)
 }
 
 // ProcessBranch records a POLLUTING usage of a mutable root.
@@ -373,8 +430,8 @@ func (t *Tracker) DetectViolations() {
 
 	// Check the uses of a root against branches through a merge that may hold
 	// it (#252), both ways: a use after such a branch, and such a branch after
-	// a polluting use. Two such branches are never checked against each
-	// other. go and defer uses are left to the inline checks, as for
+	// a polluting use. Only detectCarried checks two such branches against
+	// each other. go and defer uses are left to the inline checks, as for
 	// branchUses.
 	for _, root := range sortedRoots(t, t.mayUses) {
 		var mayBranches []UsageInfo
@@ -425,6 +482,8 @@ func (t *Tracker) DetectViolations() {
 			}
 		}
 	}
+
+	t.detectCarried()
 }
 
 // earlierReaching returns a use in sources that comes after the position
@@ -482,6 +541,8 @@ func (t *Tracker) argumentMessage(root ssa.Value, changePos token.Pos) string {
 // Each root's keys are computed once, and its names only when a tie needs
 // them. Computing them in the comparison made n log n copies of the uses and
 // of the names, which dominated a function with n loop-header Phi roots (#300).
+//
+//declscope:shared // carry.go reports in this order
 func sortedRoots[U any](t *Tracker, uses map[ssa.Value][]U) []ssa.Value {
 	keys := make([]rootOrder, 0, len(uses))
 	for root := range uses {
@@ -668,8 +729,8 @@ func (t *Tracker) isReachable(pollutedBlock, targetBlock *ssa.BasicBlock) bool {
 // one. Each block lies in a function enclosing the previous one.
 func (t *Tracker) invocationChain(block *ssa.BasicBlock) []*ssa.BasicBlock {
 	chain := []*ssa.BasicBlock{block}
-	for site, ok := t.invocationSites[block.Parent()]; ok; site, ok = t.invocationSites[site.Parent()] {
-		chain = append(chain, site)
+	for run, ok := t.invocations[block.Parent()]; ok; run, ok = t.invocations[run.call.Parent()] {
+		chain = append(chain, run.call.Block())
 	}
 	return chain
 }
@@ -688,6 +749,8 @@ func (t *Tracker) addViolationWithContext(pos token.Pos, root ssa.Value) {
 // first branch (when their positions are known) so the report points the user
 // at all three sites — root, first branch, and the offending second branch (the
 // diagnostic's own position) — not just the last one (#76).
+//
+//declscope:shared // carry.go reports with it
 func (t *Tracker) reuseMessage(root ssa.Value) string {
 	msg := "*gorm.DB reused: second branch from mutable root"
 

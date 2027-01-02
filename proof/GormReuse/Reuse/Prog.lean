@@ -119,6 +119,18 @@ structure Entry where
   path : List (Nat × Bool)
   deriving DecidableEq
 
+/-- The `*gorm.DB` that a use is of, and the id of the statement in a
+report. -/
+def Entry.operand : Entry → Option Val
+  | ⟨.call c, _, _, _⟩ => some c.recv
+  | ⟨.hand _ s _, _, _, _⟩ => some s
+  | _ => none
+
+def Entry.uid : Entry → Option Nat
+  | ⟨.call c, _, _, _⟩ => some c.id
+  | ⟨.hand id _ _, _, _, _⟩ => some id
+  | _ => none
+
 /-- The state of the layout: the next block, the next position, and the
 entries so far, last first. -/
 structure Lay where

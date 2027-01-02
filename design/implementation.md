@@ -249,7 +249,9 @@ gormreuse/
 │       │   ├── alias.go         # FindAliasedRoots: Session/Debug copies and read-only arguments a value reads
 │       │   ├── state.go         # SessionDropsState: Statement state that a Session drops (#344)
 │       │   └── closure.go       # ClosureCapturesGormDB, IIFE returns, stored closure results, closure factories (#251)
-│       ├── pollution/tracker.go # Tracker: records uses, DetectViolations
+│       ├── pollution/
+│       │   ├── tracker.go       # Tracker: records uses, DetectViolations
+│       │   └── carry.go         # detectCarried: two uses that read one merged value (#454)
 │       ├── pollutionsource/     # Which uses leak a *gorm.DB; read-only query arguments
 │       ├── cfg/                 # Control flow of one function
 │       │   ├── analyzer.go      # Analyzer: the CFG cache of a pass (#299); CanReach: block reachability
@@ -1497,6 +1499,7 @@ The handler turns each instruction into uses of roots. `pollution.Tracker` recor
 | Assignment (`RecordAssignment`) | A call whose result reassigns the variable through a merge | Does not pollute |
 | Alias use | A use of a Session/Debug copy, or of a chain that holds a subquery | Reported when the root changed in between |
 | May branch (`Tracker.RecordMayBranch`) | A use of a value that may hold several roots | Checked against the root's own uses |
+| Value use (`Tracker.RecordValueUse`) | Any use of a value, with all its roots | Checked against a later use of the same value |
 | Branch use | A `go` or `defer` branch | Seen by a later `go` or `defer`, skipped by position-ordered detection |
 
 ### Forks of gorm
@@ -1631,10 +1634,44 @@ The mode (`Site.Mode`) decides only two things:
 
 <details><summary>Decisions</summary>
 
-- **Two may branches are never checked against each other.** Two values that each may hold a root can be exclusive. In `chaosVariableSwapLoop`, `q1` and `q2` swap in a loop. Each may hold either original root, but never the same one. Reporting such pairs would be a false positive for every swap.
+- **Two may branches are checked against each other only when they read one value** (next section). Two values that each may hold a root can be exclusive. In `chaosVariableSwapLoop`, `q1` and `q2` swap in a loop. Each may hold either original root, but never the same one. Reporting such pairs would be a false positive for every swap.
 - **Rejected: record the use for every root.** It reported the swap above, and every pair of values that share a root only through correlated merges.
 - **A may branch is recorded only for a root defined before the site in this run** (`siteUse.definedBefore`). Its block dominates the site's, or it is outside every loop, or in another function. In a loop body, a value read before a root's definition holds the root of the previous iteration. A may branch of it would pair with this iteration's uses (`chaosUltimateStressTest` in `nested_chaos.go`).
 - A root with may branches has hidden uses for the fix (`Violation.HiddenUses`). The fix cannot order them, so it adds a Session to every root with a later use.
+
+</details>
+
+**Two uses of one value (#454).** The checks by root miss a reuse when the root is not the first one of either use:
+
+```go
+for range 3 {
+	db = build(db)
+	for range 3 {
+		db.Find(nil)
+	}
+}
+db.Count(nil) // db is the parameter, or the result of build that Find has used
+```
+
+`Count` is filed under the parameter, of which it is the first use. `Tracker.detectCarried` (`carry.go`) follows the value that a branch reads to the later instructions that read the same value. Whichever root it is, both uses have it, so the second is a reuse of each root that the first may branch.
+
+| The value goes | It ends |
+| --- | --- |
+| Into a Phi, on the edge that control takes | Where the instruction that defines it runs again |
+| Into a local variable, and out of it by a load | At a store to the variable |
+| Into an interface that boxes it | With the box |
+| Into a closure with one known call, and back after the call | As above, inside the closure too |
+
+So the variables of a swap never hold one value, and a value of an earlier loop iteration is not taken for that of a later one.
+
+It also finds a reuse that the order of the blocks hides. In `if c { db = db.Where("a") } else { db.Find(nil) }; db.Debug()`, go/ssa numbers the `else` block after the join, so `Debug` is handled before `Find` is recorded. `proof/GormReuse/Reuse/Verdict.lean` ports the rule for programs with no loop or closure.
+
+<details><summary>Decisions</summary>
+
+- **A use that is reported already gets no second root.** With one, each root's fix is written by itself. It then adds a Session to a value that the first root's fix leaves alone because a Session would change a query (`discardedChainOnOtherEdge` in `fix_discarded_on_edge.go`).
+- **The fix does not see the merged uses of a root.** Showing them made it withhold the fix of many more functions, since it cannot order them. This is why three runs can still be needed.
+- A Session result among the roots is left out. It has no reuse, and a Session on it would come with every run.
+- Not followed: a value that a struct field, a slice or a method value holds, and a closure with no single known call.
 
 </details>
 
@@ -1680,7 +1717,7 @@ A use inside a closure belongs to another function than the uses around it. Two 
 | Rule | What it does |
 | --- | --- |
 | Ordering (#68) | Take a closure called at a *single* later call site: `f := func() { q.Find(nil) }; …; f()`. Its uses are ordered by that **call-site position**, not by the body's source position. A closure defined early and called late is reported at the call site, and the earlier direct use is the first branch (`storedClosureReordered` in `evil.go`) |
-| Reachability (#179) | The same single invocation, and also an IIFE, gives the closure an invocation site: the block of its one plain call (`Tracker.RecordInvocationSite`). When two uses are in different functions, `isReachable` lifts each use through these sites to the innermost function that holds both. It then asks the CFG whether the first site reaches the second |
+| Reachability (#179) | The same single invocation, and also an IIFE, gives the closure an invocation site: the block of its one plain call (`Tracker.RecordInvocation`). When two uses are in different functions, `isReachable` lifts each use through these sites to the innermost function that holds both. It then asks the CFG whether the first site reaches the second |
 
 Only the single-call case moves. IIFEs (called in place), deferred or spawned closures, and closures called from several sites keep their body positions.
 
@@ -2571,7 +2608,7 @@ Limitations:
 - The rules follow the CFG of one function, not the run-time order of deferred calls or closures. Those roots get the conservative Sessions above, some of them redundant.
 - A reassignment in a `for` statement's post statement is ordered before the body, so its root needs a second pass (`onePassForPost`, see [Known Limitations](#known-limitations)).
 - A Phi edge with no call of its own still gets no Session ([Fixes that compile](#fixes-that-compile)). A parameter edge gets its parameter fix (#343).
-- A statement that may read several mutable values is reported for the first one only. Fixing that one can bring up a report of the next, and `-fix` can take three runs (#454).
+- A statement that may read several mutable values is reported for one of them only. Fixing that one can bring up a report of the next, and `-fix` can take three runs (#454).
 - The walk back through a Phi chain is conservative: a value that is also read by `fmt.Println`, or whose `Error` is read, stops it. Such a root may need another pass (#343).
 
 <details><summary>The three defects #202 fixed</summary>

@@ -8,11 +8,11 @@ diff --git a/internal/ssa/handler/call.go b/internal/ssa/handler/call.go
 index 1e9cdfed5b70..18988a8e9bbe 100644
 --- a/internal/ssa/handler/call.go
 +++ b/internal/ssa/handler/call.go
-@@ -607,7 +607,7 @@
+@@ -638,7 +638,7 @@
  
  		// The function may change the argument in place, so even an
  		// assignment escapes it.
--		u.branch(roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true, Direct: u.direct(gormArg, roots)}, assigns)
+-		u.branch(arg, roots, pollution.UsageInfo{Block: u.block, Pos: u.pos, Escapes: true, Direct: u.direct(gormArg, roots)}, assigns)
 +		_ = assigns
  	}
  

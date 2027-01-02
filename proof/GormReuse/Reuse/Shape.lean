@@ -39,18 +39,6 @@ theorem Entry.reads_phi {e : Entry} {d id : Nat} {edges : List Edge} (h : e.op =
   obtain ⟨op, b, p, pa⟩ := e
   simp only at h; subst h; rfl
 
-/-- The `*gorm.DB` that a use is of, and the id of the statement in a
-report. -/
-def Entry.operand : Entry → Option Val
-  | ⟨.call c, _, _, _⟩ => some c.recv
-  | ⟨.hand _ s _, _, _, _⟩ => some s
-  | _ => none
-
-def Entry.uid : Entry → Option Nat
-  | ⟨.call c, _, _, _⟩ => some c.id
-  | ⟨.hand id _ _, _, _, _⟩ => some id
-  | _ => none
-
 def _root_.GormReuse.Gorm.Body.isChain : Body → Bool
   | .chainCall _ true => true
   | _ => false
