@@ -30,6 +30,7 @@ func TestFixMergedParamPreservesQueries(t *testing.T) {
 var mergedParamCases = []fixsqlCase{
 	{"MergedParamLoop", before.MergedParamLoop, after.MergedParamLoop},
 	{"MergedParamScope", before.MergedParamScope, after.MergedParamScope},
+	{"MergedMaybeIsolated", before.MergedMaybeIsolated, after.MergedMaybeIsolated},
 	// The cases below get a fix.
 	{"MergedLoopAfterIf", before.MergedLoopAfterIf, after.MergedLoopAfterIf},
 	{"MergedLaterLoop", before.MergedLaterLoop, after.MergedLaterLoop},
