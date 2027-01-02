@@ -43,6 +43,22 @@ func MergedParamScope(db *gorm.DB) {
 	base.Find(&[]User{})
 }
 
+// MergedMaybeIsolated discards a Where("a") on a value that is isolated unless
+// c holds. The statement has no effect then, so no fix may assign it (#468).
+func MergedMaybeIsolated(db *gorm.DB) {
+	mergedMaybeIsolated(db, false)
+}
+
+func mergedMaybeIsolated(db *gorm.DB, c bool) {
+	q := db.Model(&User{}).Session(&gorm.Session{})
+	if c {
+		q = q.Where("b = ?", 2)
+	}
+	q.Where("a = ?", 1)
+	q.Find(&[]User{})
+	q.Find(&[]User{})
+}
+
 // MergedLoopAfterIf is mergedParamLoop on a local root. Its fix reassigns
 // the Where("b") too, in one pass (#373).
 func MergedLoopAfterIf(db *gorm.DB) {

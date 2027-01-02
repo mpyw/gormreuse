@@ -1,0 +1,17 @@
+an isolated value that a closure stores in another variable counts
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
+index 52878f0..2e27f2c 100644
+--- a/internal/fix/reassign.go
++++ b/internal/fix/reassign.go
+@@ -226,7 +226,7 @@ func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
+ 					for _, block := range closure.Blocks {
+ 						for _, instr := range block.Instrs {
+ 							effort.Step()
+-							if store, ok := instr.(*ssa.Store); ok && changeVariableOf(store.Addr) == alloc && immutable(store.Val) {
++							if store, ok := instr.(*ssa.Store); ok && changeVariableOf(store.Addr) != nil && immutable(store.Val) {
+ 								return true
+ 							}
+ 						}

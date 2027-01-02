@@ -1,0 +1,17 @@
+a discarded chain on a maybe isolated value is reassigned
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
+index cc361a2..248e260 100644
+--- a/internal/fix/reassign.go
++++ b/internal/fix/reassign.go
+@@ -190,7 +190,7 @@ func (g *Generator) reassignMergedChains(root ssa.Value, uses []pollution.UsageI
+ // a path where the receiver is immutable the statement has no effect, and the
+ // assignment would give it one (see reassignAddsEffect).
+ func (g *Generator) isReassignable(use pollution.UsageInfo, recv ast.Expr, target *types.Var) bool {
+-	return target != nil && use.Call == use.Pos && recv != nil && g.refersToReassignTarget(recv, target) && !g.reassignAddsEffect(use)
++	return target != nil && use.Call == use.Pos && recv != nil && g.refersToReassignTarget(recv, target)
+ }
+ 
+ // reassignAddsEffect reports whether the call of use may run on an immutable

@@ -4885,6 +4885,23 @@ A discarded statement cannot be reassigned. Here it is a method value.
 <tr><td>
 
 ```go
+q := db.Session(&gorm.Session{})
+if c {
+    q = q.Where("b")
+}
+q.Where("a")
+q.Find(nil)
+q.Find(nil)
+```
+
+</td><td>
+
+A discarded statement cannot be reassigned. Here it has no effect unless `c` is true. `q = q.Where("a")` would always add `"a"`.
+
+</td></tr>
+<tr><td>
+
+```go
 q := db.Where("base")
 add := func() { q.Where("a") }
 add()

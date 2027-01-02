@@ -1,0 +1,17 @@
+a captured variable is taken to hold no isolated value
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
+index 52878f0..db472dc 100644
+--- a/internal/fix/reassign.go
++++ b/internal/fix/reassign.go
+@@ -234,7 +234,7 @@ func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
+ 				}
+ 				points := g.mergeVarPointsOf(alloc)
+ 				return slices.ContainsFunc(points.stores, func(store virtualPoint) bool {
+-					return g.mergedStoreRead(points, store, use) && immutable(store.block.Instrs[store.index].(*ssa.Store).Val)
++					return g.mergedStoreRead(points, store, use) && len(seen) < 0 && immutable(store.block.Instrs[store.index].(*ssa.Store).Val)
+ 				})
+ 			}
+ 		case *ssa.Phi:

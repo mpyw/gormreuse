@@ -3,6 +3,7 @@ package fix
 import (
 	"cmp"
 	"go/ast"
+	"go/token"
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
@@ -164,11 +165,13 @@ func (g *Generator) mergedReassignmentsNeedingSession(root ssa.Value, virtualUse
 	return roots
 }
 
-// mergeReassignedReceiver returns the receiver of the first call of the
-// chain that vr, a reassignment, rewrites, or nil.
-func (g *Generator) mergeReassignedReceiver(vr virtualRootKey) ssa.Value {
-	for _, instr := range vr.block.Instrs {
-		if call, ok := instr.(*ssa.Call); ok && call.Pos() == vr.pos {
+// mergeReassignedReceiver returns the receiver of the call at pos in block,
+// the first one of the chain that a reassignment rewrites, or nil.
+//
+//declscope:shared // reassign.go asks what a discarded chain may run on
+func (g *Generator) mergeReassignedReceiver(block *ssa.BasicBlock, pos token.Pos) ssa.Value {
+	for _, instr := range block.Instrs {
+		if call, ok := instr.(*ssa.Call); ok && call.Pos() == pos {
 			return g.tracer.Site(call).Recv
 		}
 	}
@@ -185,7 +188,7 @@ func (g *Generator) mergeReassignmentReachesTwice(root ssa.Value, vr virtualRoot
 	if vr.isOriginal || vr.block == nil {
 		return false
 	}
-	recv := g.mergeReassignedReceiver(vr)
+	recv := g.mergeReassignedReceiver(vr.block, vr.pos)
 	return slices.ContainsFunc(mergingPhis(root), func(phi *ssa.Phi) bool {
 		return ssa.Value(phi) != recv && phi.Parent() == vr.block.Parent() && g.cfg.CanReach(vr.block, phi.Block()) && g.mergeUsedTwice(phi)
 	})
@@ -509,6 +512,7 @@ type mergeMemo struct {
 // mergeVarPoints is where the function that declares a variable stores to it
 // and creates the closures that capture it, in block order.
 type mergeVarPoints struct {
+	//declscope:shared // reassign.go reads what each store puts in the variable
 	stores   []virtualPoint
 	closures []mergeClosure
 }
@@ -523,6 +527,8 @@ type mergeClosure struct {
 
 // mergeVarPointsOf finds the points of every variable of alloc's function in
 // one pass and keeps them, so that n variables or roots do not each walk it.
+//
+//declscope:shared // reassign.go reads the stores of a captured variable
 func (g *Generator) mergeVarPointsOf(alloc *ssa.Alloc) *mergeVarPoints {
 	fn := alloc.Parent()
 	vars, ok := g.merges.vars[fn]
@@ -572,6 +578,23 @@ func (g *Generator) mergeVarPointsOf(alloc *ssa.Alloc) *mergeVarPoints {
 // may read the store when the store reaches its creation, or runs after that.
 // The tracer reads a captured variable by the same rule.
 func (g *Generator) mergedStoreReadTwice(v *mergeVarPoints, store virtualPoint, uses []pollution.UsageInfo) bool {
+	after := 0
+	for _, use := range uses {
+		if !g.mergedStoreRead(v, store, use) {
+			continue
+		}
+		if after++; after == 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// mergedStoreRead reports whether use may read the value that store puts in
+// the variable of v (see mergedStoreReadTwice).
+//
+//declscope:shared // reassign.go finds the values that a discarded chain may change with it
+func (g *Generator) mergedStoreRead(v *mergeVarPoints, store virtualPoint, use pollution.UsageInfo) bool {
 	reach, ok := g.merges.reaches[store]
 	if !ok {
 		reach = mergedStoreReachOf(g.cfg, v, store)
@@ -580,20 +603,10 @@ func (g *Generator) mergedStoreReadTwice(v *mergeVarPoints, store virtualPoint, 
 		}
 		g.merges.reaches[store] = reach
 	}
-	after := 0
-	for _, use := range uses {
-		if use.Block.Parent() == store.block.Parent() {
-			if !reach.reads(virtualPoint{use.Block, useRunIndex(use.Block, use.Pos)}) {
-				continue
-			}
-		} else if !reach.closureReads(v, store.block.Parent(), use.Block.Parent()) {
-			continue
-		}
-		if after++; after == 2 {
-			return true
-		}
+	if use.Block.Parent() == store.block.Parent() {
+		return reach.reads(virtualPoint{use.Block, useRunIndex(use.Block, use.Pos)})
 	}
-	return false
+	return reach.closureReads(v, store.block.Parent(), use.Block.Parent())
 }
 
 // mergedStoreReach is where a store's value may be read.

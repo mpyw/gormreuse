@@ -2414,6 +2414,7 @@ A discarded non-finisher statement such as `q.Where("a")` or `q.Where("a").Limit
 | Statement | Fix |
 | --- | --- |
 | A chain of non-finisher calls on the target variable: `q.Where("a").Limit(10)` | Reassign it as a whole: `q = q.Where("a").Limit(10)`. A Session it needs goes after its last call |
+| A receiver that may be immutable: `q.Where("a")` after `q := db.Session(s); if c { q = q.Where("b") }`, also when a closure stores the Session (`reassignAddsEffect`, #468) | **No fix.** Where `q` is the Session, the statement has no effect, and reassigning would add `"a"` to the queries after it |
 | A chain that starts with a Session-family call: `q.Session(s).Where("a")` | None needed. It never changes `q` |
 | A chain with a Session-family call before its last call: `q.Where("a").Session(s).Limit(1)` | **No fix.** Reassigning would add `Limit(1)` to `q` |
 | A receiver that is not the target variable: an alias, a method value, a captured variable, a use #68 reorders | **No fix** |
