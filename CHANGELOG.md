@@ -2,7 +2,7 @@
 
 These notes say what changes for users in each release, and what to do about it. The full commit list of each release is on [GitHub Releases](https://github.com/mpyw/gormreuse/releases). Releases up to 0.22.0 have their notes there only.
 
-## Unreleased
+## 0.27.0 (2027-01-02)
 
 ### New diagnostics
 
@@ -10,7 +10,22 @@ These notes say what changes for users in each release, and what to do about it.
 | --- | --- | --- |
 | A second use of a value that may be one of several mutable ones, when the first of them is not used twice (#454) | `for range 3 { db = build(db); for range 3 { db.Find(nil) } }; db.Count(nil)`: the `Count` uses a result of `build` again | Add the `Session` to the value that the message names. `-fix` does it where it is safe |
 
-`-fix` can still need three runs for a variable that is assigned more than one mutable value (#454).
+### Fixed
+
+`-fix` could change the SQL of a query without a word, and nothing was reported afterwards. These reports stay, but have no fix now. Fix them by hand.
+
+| `-fix` changed the SQL when | How | Example |
+| --- | --- | --- |
+| A closure reuses a variable, and a statement outside the closure adds a condition to it (#463) | It lost the condition | `q.Where("tenant_id = 7"); f := func() { q.Find(&a); q.Find(&b) }` |
+| A function adds a condition to its parameter and then reads it (#467) | It lost the condition | `func findTenant(p *gorm.DB) { p.Where("tenant_id = 7"); p.Find(&us) }` |
+| A statement whose result is dropped may run on an isolated value (#468) | It gained a condition | `q := db.Session(&gorm.Session{}); if c { q = q.Where("b") }; q.Where("a")` |
+
+Some correct fixes are withheld too, where gormreuse cannot tell the two apart.
+
+### Known issues
+
+- `-fix` can still need three runs for a variable that is assigned more than one mutable value (#454).
+- `-fix` can still change the SQL in rarer shapes (#463, #467, #472). Two of them are a statement in a struct field (`repo{q}.find()`), and a parameter that the caller passes isolated. Read the diff of `-fix`.
 
 ## 0.26.0 (2026-12-25)
 
