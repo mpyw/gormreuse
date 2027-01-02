@@ -39,6 +39,7 @@ var fixEscapeCases = []fixsqlCase{
 	{"ResultDiscarded", before.ResultDiscarded, after.ResultDiscarded},
 	{"ErrorPropagation", before.ErrorPropagation, after.ErrorPropagation},
 	{"ParamResult", before.ParamResult, after.ParamResult},
+	{"HelperReadsChange", before.HelperReadsChange, after.HelperReadsChange},
 	// The cases below still get a fix.
 	{"EscapeLast", before.EscapeLast, after.EscapeLast},
 	{"ErrorOfFinisher", before.ErrorOfFinisher, after.ErrorOfFinisher},

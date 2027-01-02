@@ -19,6 +19,8 @@ import (
 type handoffCache struct {
 	//declscope:private
 	params map[*ssa.Function][]int
+	//declscope:private
+	seen map[ssa.Value]bool // see handoffsSeen
 }
 
 // handoffKeepsChanges reports whether escape, a use of v's root that hands
@@ -124,6 +126,90 @@ func (g *Generator) HandoffFinisherOnlyParams(fn *ssa.Function) []int {
 	}
 	c.params[fn] = params
 	return params
+}
+
+// handoffsSeen returns the roots that a call hands to a function or a closure
+// of the package that changes its parameter in place, with a discarded
+// statement, and reads it too:
+//
+//	func find(p *gorm.DB) {
+//		p.Where("tenant")
+//		p.Find(&x)
+//	}
+//
+// After a Session at q, the Where in find(q) would change a copy, and the Find
+// would lose "tenant". Nothing has to use q after the call for that. A function
+// that hands its own parameter to such a function counts too. One that only
+// changes its parameter does not: changeSeenAfterEscape looks for the uses
+// after the call.
+//
+//declscope:shared // change.go's changedByDiscard withholds the fix of such a root
+func (g *Generator) handoffsSeen() map[ssa.Value]bool {
+	if g.handoffs.seen != nil {
+		return g.handoffs.seen
+	}
+	seen := make(map[ssa.Value]bool)
+	// reads holds the parameters that their function changes, and whether it
+	// reads them too. A parameter is queued again when that becomes true.
+	reads := make(map[*ssa.Parameter]bool)
+	var queue []*ssa.Parameter
+	add := func(root ssa.Value, read bool) {
+		p, ok := root.(*ssa.Parameter)
+		if !ok {
+			return
+		}
+		old, known := reads[p]
+		if read = read || old || g.handoffReadsParam(p); !known || read != old {
+			reads[p] = read
+			queue = append(queue, p)
+		}
+	}
+	for _, f := range g.funcs {
+		for root := range g.changeStatementsOf(f).discards {
+			add(root, false)
+		}
+	}
+	for len(queue) > 0 {
+		p := queue[0]
+		queue = queue[1:]
+		fn := p.Parent()
+		for _, call := range g.callsOf(origin.Declared(fn)) {
+			// Params starts with the receiver, which Args leaves out. Only a
+			// method of gorm itself has a *gorm.DB receiver.
+			arg := call.site.Recv
+			if i := slices.Index(fn.Params, p) - (len(fn.Params) - len(call.site.Args)); i >= 0 {
+				arg = call.site.Args[i]
+			}
+			for _, root := range g.tracer.FindAllMutableRoots(arg, g.cfg.DetectLoops(call.caller)) {
+				if reads[p] {
+					seen[root] = true
+				}
+				add(root, reads[p])
+			}
+		}
+	}
+	g.handoffs.seen = seen // only now, so that a panic leaves no part of it
+	return seen
+}
+
+// handoffReadsParam reports whether the function of p, which changes p in
+// place, may also read it: p has a use other than the discarded statements on
+// it or, without one, the call that changes it.
+func (g *Generator) handoffReadsParam(p *ssa.Parameter) bool {
+	discards := g.changeStatementsOf(p.Parent()).discards[p]
+	others := 0
+	for _, ref := range *p.Referrers() {
+		switch ref := ref.(type) {
+		case *ssa.DebugRef:
+		case ssa.CallInstruction:
+			if !slices.Contains(discards, ref.Pos()) {
+				others++
+			}
+		default:
+			return true // a closure, a variable or a merge, which is not followed
+		}
+	}
+	return others > 1 || others == 1 && len(discards) > 0
 }
 
 // handoffOnlyQueries reports whether every use of v, a *gorm.DB, ends in a

@@ -1,0 +1,17 @@
+a function that reads its own change is not seen
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/change.go b/internal/fix/change.go
+index de25d4b..7baeca9 100644
+--- a/internal/fix/change.go
++++ b/internal/fix/change.go
+@@ -98,7 +98,7 @@ func (g *Generator) changedElsewhere(v pollution.Violation, noDiscarded bool) bo
+ //declscope:shared // generator.go's Generate withholds the fix with it
+ func (g *Generator) changedByDiscard(root ssa.Value, uses []pollution.UsageInfo, reassigned map[token.Pos]token.Pos) bool {
+ 	values := append([]ssa.Value{root}, g.mergedEdges(root, uses)...)
+-	if seen := g.handoffsSeen(); slices.ContainsFunc(values, func(v ssa.Value) bool { return seen[v] }) {
++	if seen := g.handoffsSeen(); slices.ContainsFunc(values, func(v ssa.Value) bool { return seen[v] && len(values) < 0 }) {
+ 		return true
+ 	}
+ 	for _, f := range withClosures(root.Parent()) {

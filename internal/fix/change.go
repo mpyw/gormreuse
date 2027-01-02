@@ -92,11 +92,15 @@ func (g *Generator) changedElsewhere(v pollution.Violation, noDiscarded bool) bo
 //
 // With a Session at the root, both queries would lose "a". So would they if the
 // chain changes a value merged with root, which gets a Session too (see
-// mergedEdges).
+// mergedEdges). The chain may also be in a function that a call hands such a
+// value to, when that function reads the value too (see handoffsSeen).
 //
 //declscope:shared // generator.go's Generate withholds the fix with it
 func (g *Generator) changedByDiscard(root ssa.Value, uses []pollution.UsageInfo, reassigned map[token.Pos]token.Pos) bool {
 	values := append([]ssa.Value{root}, g.mergedEdges(root, uses)...)
+	if seen := g.handoffsSeen(); slices.ContainsFunc(values, func(v ssa.Value) bool { return seen[v] }) {
+		return true
+	}
 	for _, f := range withClosures(root.Parent()) {
 		discards := g.changeStatementsOf(f).discards
 		for _, value := range values {
@@ -219,8 +223,6 @@ type changeStatements struct {
 	byRoot map[ssa.Value][]changeStatement
 	// discards holds where each discarded chain starts (see
 	// discardedChainToReassign), by each root that it may change.
-	//
-	//declscope:private
 	discards map[ssa.Value][]token.Pos
 }
 
@@ -234,6 +236,8 @@ type changeStatement struct {
 
 // changeStatementsOf returns the go and defer statements and the state reads of
 // f, keyed by root, building them on first use.
+//
+//declscope:shared // handoff.go reads the discarded chains of each function
 func (g *Generator) changeStatementsOf(f *ssa.Function) *changeStatements {
 	if stmts, ok := g.statements[f]; ok {
 		return stmts

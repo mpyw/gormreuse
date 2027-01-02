@@ -4961,6 +4961,7 @@ q.Count(nil)
 - `apply(q)` for a closure `apply`
 - `_ = withTenant(q)`
 - `base.Model(q)`
+- `find(q)` as the last use of `q`, when `find` runs `p.Where("a")` on its parameter and then queries it
 
 Some helpers do not count. See [the hand-offs that keep the fix](#hand-offs-that-keep-the-fix).
 

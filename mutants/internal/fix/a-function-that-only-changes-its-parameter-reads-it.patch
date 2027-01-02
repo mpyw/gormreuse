@@ -1,0 +1,17 @@
+a function that only changes its parameter reads it
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/handoff.go b/internal/fix/handoff.go
+index 3a86c1d..d77e7d7 100644
+--- a/internal/fix/handoff.go
++++ b/internal/fix/handoff.go
+@@ -181,7 +181,7 @@ func (g *Generator) handoffsSeen() map[ssa.Value]bool {
+ 				arg = call.site.Args[i]
+ 			}
+ 			for _, root := range g.tracer.FindAllMutableRoots(arg, g.cfg.DetectLoops(call.caller)) {
+-				if reads[p] {
++				if reads[p] || len(reads) > 0 {
+ 					seen[root] = true
+ 				}
+ 				add(root, reads[p])

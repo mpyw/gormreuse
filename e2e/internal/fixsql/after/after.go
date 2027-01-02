@@ -242,6 +242,20 @@ func ResultDiscarded(db *gorm.DB) {
 	q.Where("name = ?", "y").Find(&[]User{})
 }
 
+// findTenant adds the tenant filter to tx and reads it (#467).
+func findTenant(tx *gorm.DB) {
+	tx.Where("tenant_id = ?", 7)
+	tx.Find(&[]User{})
+}
+
+// HelperReadsChange hands q to findTenant last. A Session at the root would
+// drop the filter from findTenant's own query (#467).
+func HelperReadsChange(db *gorm.DB) {
+	q := db.Model(&User{})
+	q.Find(&[]User{})
+	findTenant(q)
+}
+
 // EscapeLast hands q to applyTenant after its last query. Nothing sees what
 // applyTenant changes, so the root gets a Session (#243).
 func EscapeLast(db *gorm.DB) {

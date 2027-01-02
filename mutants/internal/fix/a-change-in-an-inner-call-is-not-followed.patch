@@ -1,0 +1,17 @@
+a change in an inner call is not followed
+
+Check: go test -count=1 -run TestGoldenFiles .
+
+diff --git a/internal/fix/handoff.go b/internal/fix/handoff.go
+index 3a86c1d..4018214 100644
+--- a/internal/fix/handoff.go
++++ b/internal/fix/handoff.go
+@@ -184,7 +184,7 @@ func (g *Generator) handoffsSeen() map[ssa.Value]bool {
+ 				if reads[p] {
+ 					seen[root] = true
+ 				}
+-				add(root, reads[p])
++				add(nil, reads[p])
+ 			}
+ 		}
+ 	}
