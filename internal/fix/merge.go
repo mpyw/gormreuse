@@ -512,6 +512,7 @@ type mergeMemo struct {
 // mergeVarPoints is where the function that declares a variable stores to it
 // and creates the closures that capture it, in block order.
 type mergeVarPoints struct {
+	//declscope:shared // reassign.go reads what each store puts in the variable
 	stores   []virtualPoint
 	closures []mergeClosure
 }
