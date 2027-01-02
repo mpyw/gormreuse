@@ -9,6 +9,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/mpyw/gormreuse/internal/effort"
 	"github.com/mpyw/gormreuse/internal/ssa/pollution"
 	"github.com/mpyw/gormreuse/internal/typeutil"
 )
@@ -205,7 +206,8 @@ func (g *Generator) isReassignable(use pollution.UsageInfo, recv ast.Expr, targe
 //
 // where q = q.Where("b") would add "b" to the queries after it when c is
 // false. SSA merges the two values in a Phi, or keeps them in memory when a
-// closure captures q.
+// closure captures q. A store in a closure counts wherever the closure is: it
+// may run before the use.
 func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
 	loopInfo := g.cfg.DetectLoops(use.Block.Parent())
 	seen := make(map[ssa.Value]bool)
@@ -220,6 +222,16 @@ func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
 			return false // a nil *gorm.DB runs no method
 		case *ssa.UnOp:
 			if alloc, ok := changeVariableOf(v.X).(*ssa.Alloc); ok {
+				for _, closure := range withClosures(alloc.Parent())[1:] {
+					for _, block := range closure.Blocks {
+						for _, instr := range block.Instrs {
+							effort.Step()
+							if store, ok := instr.(*ssa.Store); ok && changeVariableOf(store.Addr) == alloc && immutable(store.Val) {
+								return true
+							}
+						}
+					}
+				}
 				points := g.mergeVarPointsOf(alloc)
 				return slices.ContainsFunc(points.stores, func(store virtualPoint) bool {
 					return g.mergedStoreRead(points, store, use) && immutable(store.block.Instrs[store.index].(*ssa.Store).Val)
