@@ -3,11 +3,11 @@ a captured variable is taken to hold no isolated value
 Check: go test -count=1 -run TestGoldenFiles .
 
 diff --git a/internal/fix/reassign.go b/internal/fix/reassign.go
-index cc361a2..082aba4 100644
+index 52878f0..db472dc 100644
 --- a/internal/fix/reassign.go
 +++ b/internal/fix/reassign.go
-@@ -222,7 +222,7 @@ func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
- 			if alloc, ok := changeVariableOf(v.X).(*ssa.Alloc); ok {
+@@ -234,7 +234,7 @@ func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
+ 				}
  				points := g.mergeVarPointsOf(alloc)
  				return slices.ContainsFunc(points.stores, func(store virtualPoint) bool {
 -					return g.mergedStoreRead(points, store, use) && immutable(store.block.Instrs[store.index].(*ssa.Store).Val)
