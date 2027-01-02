@@ -102,7 +102,7 @@ func fixPropertyConditions(query string) map[string]int {
 	out := map[string]int{}
 	for _, c := range fixPropertyCondition.FindAllString(query, -1) {
 		if order, ok := strings.CutPrefix(c, "ORDER BY "); ok {
-			for _, column := range strings.Split(order, ",") {
+			for column := range strings.SplitSeq(order, ",") {
 				out[column]++
 			}
 			continue
