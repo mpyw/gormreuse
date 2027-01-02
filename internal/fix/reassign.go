@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
@@ -185,9 +186,51 @@ func (g *Generator) reassignMergedChains(root ssa.Value, uses []pollution.UsageI
 // The receiver must be the variable that holds the root. In `r.Where("a")` r
 // is an alias of q, and a method value `where("a")` has no receiver to
 // rebind (issue #198). The use must also be at its own call: a use moved to
-// the call site of a closure (#68) is in a statement that runs elsewhere.
+// the call site of a closure (#68) is in a statement that runs elsewhere. On
+// a path where the receiver is immutable the statement has no effect, and the
+// assignment would give it one (see reassignAddsEffect).
 func (g *Generator) isReassignable(use pollution.UsageInfo, recv ast.Expr, target *types.Var) bool {
-	return target != nil && use.Call == use.Pos && recv != nil && g.refersToReassignTarget(recv, target)
+	return target != nil && use.Call == use.Pos && recv != nil && g.refersToReassignTarget(recv, target) && !g.reassignAddsEffect(use)
+}
+
+// reassignAddsEffect reports whether the call of use may run on an immutable
+// value, which it does not change. That is so when its variable may hold one
+// instead of the root, as in
+//
+//	q := db.Session(&gorm.Session{})
+//	if c {
+//		q = q.Where("a")
+//	}
+//	q.Where("b")
+//
+// where q = q.Where("b") would add "b" to the queries after it when c is
+// false. SSA merges the two values in a Phi, or keeps them in memory when a
+// closure captures q.
+func (g *Generator) reassignAddsEffect(use pollution.UsageInfo) bool {
+	loopInfo := g.cfg.DetectLoops(use.Block.Parent())
+	seen := make(map[ssa.Value]bool)
+	var immutable func(v ssa.Value) bool
+	immutable = func(v ssa.Value) bool {
+		if seen[v] {
+			return false
+		}
+		seen[v] = true
+		switch v := v.(type) {
+		case *ssa.Const:
+			return false // a nil *gorm.DB runs no method
+		case *ssa.UnOp:
+			if alloc, ok := changeVariableOf(v.X).(*ssa.Alloc); ok {
+				points := g.mergeVarPointsOf(alloc)
+				return slices.ContainsFunc(points.stores, func(store virtualPoint) bool {
+					return g.mergedStoreRead(points, store, use) && immutable(store.block.Instrs[store.index].(*ssa.Store).Val)
+				})
+			}
+		case *ssa.Phi:
+			return slices.ContainsFunc(v.Edges, immutable)
+		}
+		return g.tracer.FindMutableRoot(v, loopInfo) == nil
+	}
+	return immutable(g.mergeReassignedReceiver(use.Block, use.Pos))
 }
 
 // refersToReassignTarget reports whether expr is an identifier that refers to

@@ -568,6 +568,8 @@ func changeValuePos(v ssa.Value) token.Pos {
 
 // changeVariableOf returns the variable that addr, the address of a store,
 // stands for: the one a closure captures, for a free variable.
+//
+//declscope:shared // reassign.go finds the variable of a discarded chain with it
 func changeVariableOf(addr ssa.Value) ssa.Value {
 	for {
 		fv, ok := addr.(*ssa.FreeVar)
