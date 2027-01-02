@@ -39,6 +39,34 @@ func discardedOnMaybeIsolatedInClosure(db *gorm.DB, c bool) {
 	}()
 }
 
+// A closure stores the isolated value.
+func discardedAfterClosureIsolates(db *gorm.DB, c bool) {
+	q := db.Where("x")
+	func() {
+		if c {
+			q = q.Session(&gorm.Session{})
+		}
+	}()
+	q.Where("a")
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+}
+
+// So does a closure in a closure.
+func discardedAfterInnerClosureIsolates(db *gorm.DB, c bool) {
+	q := db.Where("x")
+	func() {
+		func() {
+			if c {
+				q = q.Session(&gorm.Session{})
+			}
+		}()
+	}()
+	q.Where("a")
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+}
+
 // ===== FIXED =====
 
 // Each value that q may hold is mutable, so the statement always has an effect.
@@ -72,4 +100,17 @@ func discardedAfterIsolatedInClosure(db *gorm.DB) {
 		q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
 		q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
 	}()
+}
+
+// The closure stores an isolated value in another variable only.
+func discardedAfterClosureIsolatesOther(db, other *gorm.DB) {
+	q := db.Where("x").Session(&gorm.Session{})
+	func() {
+		q = q.Where("b")
+		other = other.Session(&gorm.Session{})
+	}()
+	q = q.Where("a").Session(&gorm.Session{})
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+	q.Find(nil) // want `\*gorm\.DB reused: second branch from mutable root`
+	other.Find(nil)
 }
